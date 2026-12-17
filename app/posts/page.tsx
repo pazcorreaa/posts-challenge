@@ -143,7 +143,7 @@ export default function PostsPage() {
             )}
           </div>
 
-          {isLoading && !posts && <p className="text-gray-500">Loading posts...</p>}
+          {isLoading && !posts && !error && <p className="text-gray-500">Loading posts...</p>}
 
           {error && !hasCurrentData && (
             <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">
