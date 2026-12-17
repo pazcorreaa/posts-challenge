@@ -26,7 +26,7 @@ A web app that lists posts from a public API and lets users filter them by `user
 | 2. Deployment | Automatic Vercel deploys on every push to `main` (optional: preview deploys for pull requests) | Done, including previews |
 | 3. Listing | `/posts` page listing all posts as cards, using SWR with automatic retry on reconnect and after errors | Done |
 | 4. Search | Input to filter posts by `userId` through the API, with debouncing | Done |
-| 5. Slow connection notification (optional) | Use SWR's slow-loading mechanism to show a message while requests take too long | Pending |
+| 5. Slow connection notification (optional) | Use SWR's slow-loading mechanism to show a message while requests take too long | Done |
 
 ---
 
@@ -160,10 +160,19 @@ Client component (`"use client"`), because SWR runs in the browser.
 | `errorRetryInterval` | `3000` ms | Base wait between retries; SWR increases it on each attempt (exponential backoff), which avoids flooding a weak connection |
 | `keepPreviousData` | `true` | Keep the previous results on screen while a new search loads, instead of flashing an empty list |
 | `onErrorRetry` | custom | No retries for 4xx (the request itself is wrong); every other error uses SWR's default retry handler (`SWRConfig.defaultValue.onErrorRetry`) |
+| `loadingTimeout` | `3000` ms | If a request with no data to show takes longer than this, SWR calls `onLoadingSlow` |
+| `onLoadingSlow` / `onSuccess` / `onError` | callbacks | Show the slow-connection notice for that request's key; hide it when that request finishes |
 
 - **Previous vs current results:** with `keepPreviousData`, `data` can still hold the previous search's posts. The page checks the SWR cache (`cache.get(key)?.data`) to know whether the current search already has its own results (`hasCurrentData`). This keeps the summary and the empty state from describing the wrong search, and hides old results when the new search fails.
+- **Slow connection notice (step 5):**
+  - `onLoadingSlow(key)` stores the key of the slow request in `slowKey`. `onSuccess` and `onError` clear it, but only if it is the key of the request that finished.
+  - The notice shows only when `slowKey === key` (the current search) and there is no `error`. When the key changes (new search, Clear, invalid input → `null` key), `slowKey` is reset during render, so a notice from an earlier request never carries over.
+  - SWR only calls `onLoadingSlow` when the key has **no cached data**, so it covers the first load and new searches (also while "Updating…" shows the previous results), not background refreshes of data already on screen.
+  - While SWR retries after an error, the error persists, so the red error box shows and the notice stays hidden.
+  - Amber, non-blocking banner above the results, inside a `role="status"` / `aria-live="polite"` region that is always rendered, so screen readers announce it when it appears.
 - **UI states:**
   - First load: "Loading posts...".
+  - Any request with no data on screen yet that takes over 3 s: amber "This is taking longer than usual…" banner.
   - New search loading with previous results visible: "Updating…" above the list (in an `aria-live` region).
   - Success: summary ("Showing 10 posts for user 3" / "Showing 100 posts") and a grid of `PostCard`s, keyed by `post.id`.
   - Empty result: "No posts found for user 11."
@@ -192,6 +201,7 @@ Client component (`"use client"`), because SWR runs in the browser.
 | 13 | Validate `userId` in the client and in the API | Client validation gives instant feedback and avoids useless requests; the API keeps validating because it can be called directly | The same rule lives in two places and must be kept in sync |
 | 14 | No retries on 4xx responses | A bad request fails the same way every time; retrying only wastes the user's data and battery | Relies on the API returning correct status codes |
 | 15 | `keepPreviousData` for searches | The list does not flash empty while a new search loads; an "Updating…" note shows that it is refreshing | The page must check that the visible data belongs to the current search |
+| 16 | Slow-connection notice after 3 s, as an amber banner | The API normally answers in well under 1 s, so 3 s signals a real problem; shorter would flash on ordinary hiccups, longer would leave users wondering if the app is broken. Amber, not red, because nothing failed: the request is still running | On very slow networks the notice appears often; the threshold is a guess, not measured on real users |
 
 ---
 
@@ -237,14 +247,16 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 | 2026-12-17 | 2 | Repo connected to Vercel; production at `posts-challenge.vercel.app`; preview deploys tested | PR #1 |
 | 2026-12-17 | 3 | `Post` type, `/api/posts` Route Handler, `PostCard` component and `/posts` page with SWR retries | PR #2 |
 | 2026-12-17 | - | Home page redirects to /posts; page title and description updated | - |
-| 2026-12-17 | 4 | Debounced `userId` search (`useDebounce` hook, 500 ms), client validation, no retries on 4xx, `keepPreviousData`, results summary and "Updating…" indicator | - |
+| 2026-12-17 | 4 | Debounced `userId` search (`useDebounce` hook, 500 ms), client validation, no retries on 4xx, `keepPreviousData`, results summary and "Updating…" indicator | PR #4 |
+| 2026-12-17 | - | Fix: hide "Loading posts..." while the error box is shown | PR #5 |
+| 2026-12-17 | 5 | Slow-connection notice: `loadingTimeout: 3000` + `onLoadingSlow`, hidden on success/error and when the search changes | - |
 
 ---
 
 ## Pending
 
 - [x] **Step 4 – Search:** input for `userId`, debounced (500 ms), that changes the SWR key to `/api/posts?userId=X`; invalid input is caught in the client; `keepPreviousData` keeps results visible while typing.
-- [ ] **Step 5 – Slow connection notification:** SWR `loadingTimeout` + `onLoadingSlow` to show a notice; hide it when the request finishes. Decide and document the threshold.
+- [x] **Step 5 – Slow connection notification:** SWR `loadingTimeout` (3 s) + `onLoadingSlow` show an amber notice; it hides when the request finishes or the search changes.
 - [x] Replace the default home page (`app/page.tsx`): redirect `/` to `/posts`.
 - [x] Update `title` and `description` in `app/layout.tsx`.
 - [ ] Rewrite `assumptions.md` in English with the actual decisions.
@@ -258,9 +270,9 @@ Paste this block at the start of a prompt about this project:
 
 > Project: Next.js 16 (App Router) + React 19 + TypeScript + Tailwind 4 + SWR 2.5, deployed on Vercel. Technical challenge for an entry-level role.
 > Goal: list posts from JSONPlaceholder (`/posts`, 100 posts, userId 1–10) and filter them by `userId`; target users have bad or unstable connections.
-> Architecture: browser page `app/posts/page.tsx` (client component, SWR with `revalidateOnReconnect`, `shouldRetryOnError`, `errorRetryCount: 5`, `errorRetryInterval: 3000`, `keepPreviousData`, and a custom `onErrorRetry` that skips 4xx and otherwise calls SWR's default) → own Route Handler `app/api/posts/route.ts` (validates `userId`: empty = all posts, invalid = 400, upstream failure = 502) → JSONPlaceholder. Search: `userId` input debounced 500 ms with `hooks/useDebounce.ts`, validated in the client (invalid = `null` SWR key, no request), SWR key `/api/posts` or `/api/posts?userId=N`; the fetcher throws a `FetchError` with the HTTP status. Shared type in `types/post.ts`; presentational `components/PostCard.tsx`.
+> Architecture: browser page `app/posts/page.tsx` (client component, SWR with `revalidateOnReconnect`, `shouldRetryOnError`, `errorRetryCount: 5`, `errorRetryInterval: 3000`, `keepPreviousData`, and a custom `onErrorRetry` that skips 4xx and otherwise calls SWR's default) → own Route Handler `app/api/posts/route.ts` (validates `userId`: empty = all posts, invalid = 400, upstream failure = 502) → JSONPlaceholder. Search: `userId` input debounced 500 ms with `hooks/useDebounce.ts`, validated in the client (invalid = `null` SWR key, no request), SWR key `/api/posts` or `/api/posts?userId=N`; the fetcher throws a `FetchError` with the HTTP status. Slow connection: `loadingTimeout: 3000` + `onLoadingSlow` store the slow request's key; `onSuccess`/`onError` clear it; the amber notice shows only when that key equals the current key and there is no error. Shared type in `types/post.ts`; presentational `components/PostCard.tsx`.
 > Constraints: keep it simple, no over-engineering, no extra features; code and comments in English; Cache Components disabled; one branch + pull request per step.
-> Current status: steps 1–4 done. Next: optional step 5 (SWR `onLoadingSlow` notice).
+> Current status: steps 1–5 done. Remaining: rewrite `assumptions.md` and `README.md`.
 
 ---
 
