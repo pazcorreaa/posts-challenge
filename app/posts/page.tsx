@@ -8,6 +8,12 @@ import { useDebounce } from "@/hooks/useDebounce";
 
 const SEARCH_DEBOUNCE_MS = 500;
 
+// After 3 s without a response we tell the user the connection seems slow.
+// On a normal connection this API answers well under 1 s, so 3 s means
+// something is wrong; any shorter would flash the notice on ordinary hiccups,
+// any longer would leave the user wondering whether the app is broken.
+const SLOW_LOADING_MS = 3000;
+
 // Error that keeps the HTTP status, so we can decide whether to retry.
 class FetchError extends Error {
   status: number;
@@ -61,12 +67,33 @@ export default function PostsPage() {
       ? "/api/posts"
       : `/api/posts?userId=${userId}`;
 
+  // Key of the request that is loading slowly, or null when there is none.
+  const [slowKey, setSlowKey] = useState<string | null>(null);
+
+  // When the key changes (new search, Clear, invalid input), drop the notice
+  // of the previous request. Adjusting state while rendering, as React
+  // recommends instead of an effect.
+  const [prevKey, setPrevKey] = useState(key);
+  if (key !== prevKey) {
+    setPrevKey(key);
+    setSlowKey(null);
+  }
+
+  // Hide the notice only if it belongs to the request that just finished.
+  function hideSlowNotice(finishedKey: string) {
+    setSlowKey((current) => (current === finishedKey ? null : current));
+  }
+
   const { data, error, isLoading, mutate } = useSWR<Post[]>(key, fetcher, {
     revalidateOnReconnect: true, // refetch when the connection comes back
     shouldRetryOnError: true, // retry automatically after an error
     errorRetryCount: 5, // give up after 5 retries
     errorRetryInterval: 3000, // base wait between retries (ms)
     keepPreviousData: true, // keep the previous results visible while a new search loads
+    loadingTimeout: SLOW_LOADING_MS, // when to call onLoadingSlow (see SLOW_LOADING_MS)
+    onLoadingSlow: (slowRequestKey) => setSlowKey(slowRequestKey),
+    onSuccess: (_data, finishedKey) => hideSlowNotice(finishedKey),
+    onError: (_err, finishedKey) => hideSlowNotice(finishedKey),
     onErrorRetry: (err, retryKey, config, revalidate, opts) => {
       if (isClientError(err)) return;
       // Any other error: keep SWR's default retries (exponential backoff).
@@ -82,6 +109,8 @@ export default function PostsPage() {
   const hasCurrentData = key !== null && cache.get(key)?.data !== undefined;
   const isUpdating = !hasCurrentData && isLoading && data !== undefined && !error;
   const posts = hasCurrentData || isUpdating ? data : undefined;
+  // Only for the current request, and never next to the error box.
+  const showSlowNotice = key !== null && slowKey === key && !error;
 
   function clearSearch() {
     setSearch("");
@@ -133,6 +162,15 @@ export default function PostsPage() {
 
       {isValid && (
         <>
+          {/* Always rendered (empty when hidden) so screen readers announce it when it appears. */}
+          <div role="status" aria-live="polite">
+            {showSlowNotice && (
+              <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                This is taking longer than usual. Your connection seems slow — we&apos;re still loading.
+              </p>
+            )}
+          </div>
+
           <div className="mb-4 min-h-5 text-sm text-gray-600" aria-live="polite">
             {isUpdating && <span>Updating…</span>}
             {hasCurrentData && data && data.length > 0 && (
