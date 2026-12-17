@@ -25,7 +25,7 @@ A web app that lists posts from a public API and lets users filter them by `user
 | 1. Setup | Next.js app in a public GitHub repo, with an `assumptions.md` at the root | Done |
 | 2. Deployment | Automatic Vercel deploys on every push to `main` (optional: preview deploys for pull requests) | Done, including previews |
 | 3. Listing | `/posts` page listing all posts as cards, using SWR with automatic retry on reconnect and after errors | Done |
-| 4. Search | Input to filter posts by `userId` through the API, with debouncing | Pending |
+| 4. Search | Input to filter posts by `userId` through the API, with debouncing | Done |
 | 5. Slow connection notification (optional) | Use SWR's slow-loading mechanism to show a message while requests take too long | Pending |
 
 ---
@@ -89,6 +89,8 @@ posts-challenge/
 │   └── globals.css
 ├── components/
 │   └── PostCard.tsx          # Presentational card for one post
+├── hooks/
+│   └── useDebounce.ts        # Generic debounce hook used by the search input
 ├── types/
 │   └── post.ts               # Post type shared by the API and the UI
 ├── assumptions.md            # Assumptions required by the challenge
@@ -96,7 +98,7 @@ posts-challenge/
 └── package.json
 ```
 
-`api/` and `posts/` live inside `app/` because Next.js builds the URLs from that folder structure. `components/` and `types/` live at the root because they are not routes. A `route.ts` and a `page.tsx` cannot share the same folder, which is why the API lives under `app/api/`.
+`api/` and `posts/` live inside `app/` because Next.js builds the URLs from that folder structure. `components/`, `hooks/` and `types/` live at the root because they are not routes. A `route.ts` and a `page.tsx` cannot share the same folder, which is why the API lives under `app/api/`.
 
 ---
 
@@ -129,11 +131,25 @@ Purely presentational: receives a `post` and renders it. It does no fetching and
 - Shows a "User N" badge (the field users filter by), the post number, the title and the body.
 - `first-letter:uppercase` capitalizes the lowercase API text without changing the data; `whitespace-pre-line` keeps the line breaks in `body`.
 
+### `hooks/useDebounce.ts`
+
+`useDebounce<T>(value: T, delay: number): T` returns `value` only after it has stopped changing for `delay` ms.
+
+- A `useEffect` schedules `setTimeout(() => setDebouncedValue(value), delay)` every time `value` changes.
+- Its **cleanup** (`clearTimeout`) runs before the next effect and on unmount. That cancels the pending update on each new keystroke, so only the last value of a burst survives (that is the debounce), and no state is set after the component unmounts.
+- Generic (`<T>`), so it works for any type; it is not tied to the search.
+
 ### `app/posts/page.tsx`
 
 Client component (`"use client"`), because SWR runs in the browser.
 
-- **Fetcher:** calls the API and **throws if `!res.ok`**. Without the throw, SWR would treat a 400/502 as valid data and would not retry.
+- **Fetcher:** calls the API and **throws a `FetchError` if `!res.ok`**. The error carries the HTTP `status`. Without the throw, SWR would treat a 400/502 as valid data and would not retry.
+- **Search flow:**
+  1. The input value (`search`) updates on every keystroke.
+  2. `useDebounce(search, 500)` gives the value once the user stops typing for 500 ms; it is trimmed. When the input is empty (e.g. after "Clear") the delay is `0`, so all posts show right away.
+  3. `isValidUserId` checks it is empty or a positive integer (same rule as the API). If it is invalid, an inline error is shown under the input and the SWR key is `null`, so **no request is sent**.
+  4. The SWR key is `/api/posts` for an empty search and `/api/posts?userId=N` otherwise. `Number(...)` normalizes the value (`03` → `3`) so equal searches share one cache entry. Changing the key is what triggers the new request.
+- **Input:** `type="text"` with `inputMode="numeric"` (numeric keyboard on mobile without the quirks of `type="number"`), a `<label>`, helper text linked with `aria-describedby`, `aria-invalid` when invalid, and a "Clear" button that empties the input and returns focus to it.
 - **SWR options:**
 
 | Option | Value | Purpose |
@@ -142,13 +158,18 @@ Client component (`"use client"`), because SWR runs in the browser.
 | `shouldRetryOnError` | `true` | Retry automatically after an error |
 | `errorRetryCount` | `5` | Stop after 5 retries to avoid retrying forever |
 | `errorRetryInterval` | `3000` ms | Base wait between retries; SWR increases it on each attempt (exponential backoff), which avoids flooding a weak connection |
+| `keepPreviousData` | `true` | Keep the previous results on screen while a new search loads, instead of flashing an empty list |
+| `onErrorRetry` | custom | No retries for 4xx (the request itself is wrong); every other error uses SWR's default retry handler (`SWRConfig.defaultValue.onErrorRetry`) |
 
+- **Previous vs current results:** with `keepPreviousData`, `data` can still hold the previous search's posts. The page checks the SWR cache (`cache.get(key)?.data`) to know whether the current search already has its own results (`hasCurrentData`). This keeps the summary and the empty state from describing the wrong search, and hides old results when the new search fails.
 - **UI states:**
-  - Loading: "Loading posts...".
-  - Error **with no data**: red message plus a "Try again" button (`mutate()`), and a note that it keeps retrying automatically.
-  - Empty list: "No posts found."
-  - Success: grid of `PostCard`s, keyed by `post.id`.
-- The error box only shows when there is **no cached data** (`error && !data`). If a refresh fails after posts were already loaded, the user keeps seeing the previous posts instead of an error. This fits users with unstable connections.
+  - First load: "Loading posts...".
+  - New search loading with previous results visible: "Updating…" above the list (in an `aria-live` region).
+  - Success: summary ("Showing 10 posts for user 3" / "Showing 100 posts") and a grid of `PostCard`s, keyed by `post.id`.
+  - Empty result: "No posts found for user 11."
+  - Error **with no data for the current search**: red message plus a "Try again" button (`mutate()`). For network/5xx errors it says it keeps retrying; for 4xx it asks to check the user ID.
+  - Invalid input: only the inline error; no request and no results.
+- If a refresh fails for a search that already has data, the user keeps seeing those posts instead of an error. This fits users with unstable connections.
 
 ---
 
@@ -167,6 +188,10 @@ Client component (`"use client"`), because SWR runs in the browser.
 | 9 | Show cached data when a refresh fails | Better experience on unstable connections | Data may be slightly outdated |
 | 10 | Feature branches + pull requests | Each step gets its own Vercel preview and a reviewable history | Slightly more steps than pushing to `main` |
 | 11 | Code, comments and commits in English | The challenge and the evaluators work in English | - |
+| 12 | 500 ms search debounce | Long enough to skip requests while typing (also on slow phone keyboards), short enough to feel responsive; fewer requests matter on bad connections | Results appear half a second after typing stops. Clearing the input skips the wait (delay 0), because an empty box means "show all posts" and the user has already decided |
+| 13 | Validate `userId` in the client and in the API | Client validation gives instant feedback and avoids useless requests; the API keeps validating because it can be called directly | The same rule lives in two places and must be kept in sync |
+| 14 | No retries on 4xx responses | A bad request fails the same way every time; retrying only wastes the user's data and battery | Relies on the API returning correct status codes |
+| 15 | `keepPreviousData` for searches | The list does not flash empty while a new search loads; an "Updating…" note shows that it is refreshing | The page must check that the visible data belongs to the current search |
 
 ---
 
@@ -212,12 +237,13 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 | 2026-12-17 | 2 | Repo connected to Vercel; production at `posts-challenge.vercel.app`; preview deploys tested | PR #1 |
 | 2026-12-17 | 3 | `Post` type, `/api/posts` Route Handler, `PostCard` component and `/posts` page with SWR retries | PR #2 |
 | 2026-12-17 | - | Home page redirects to /posts; page title and description updated | - |
+| 2026-12-17 | 4 | Debounced `userId` search (`useDebounce` hook, 500 ms), client validation, no retries on 4xx, `keepPreviousData`, results summary and "Updating…" indicator | - |
 
 ---
 
 ## Pending
 
-- [ ] **Step 4 – Search:** input for `userId`, debounced, that changes the SWR key to `/api/posts?userId=X`. Handle the 400 for invalid input in the UI. Decide and document the debounce delay. Consider `keepPreviousData` so results don't flash empty while typing.
+- [x] **Step 4 – Search:** input for `userId`, debounced (500 ms), that changes the SWR key to `/api/posts?userId=X`; invalid input is caught in the client; `keepPreviousData` keeps results visible while typing.
 - [ ] **Step 5 – Slow connection notification:** SWR `loadingTimeout` + `onLoadingSlow` to show a notice; hide it when the request finishes. Decide and document the threshold.
 - [x] Replace the default home page (`app/page.tsx`): redirect `/` to `/posts`.
 - [x] Update `title` and `description` in `app/layout.tsx`.
@@ -232,9 +258,9 @@ Paste this block at the start of a prompt about this project:
 
 > Project: Next.js 16 (App Router) + React 19 + TypeScript + Tailwind 4 + SWR 2.5, deployed on Vercel. Technical challenge for an entry-level role.
 > Goal: list posts from JSONPlaceholder (`/posts`, 100 posts, userId 1–10) and filter them by `userId`; target users have bad or unstable connections.
-> Architecture: browser page `app/posts/page.tsx` (client component, SWR with `revalidateOnReconnect`, `shouldRetryOnError`, `errorRetryCount: 5`, `errorRetryInterval: 3000`) → own Route Handler `app/api/posts/route.ts` (validates `userId`: empty = all posts, invalid = 400, upstream failure = 502) → JSONPlaceholder. Shared type in `types/post.ts`; presentational `components/PostCard.tsx`.
+> Architecture: browser page `app/posts/page.tsx` (client component, SWR with `revalidateOnReconnect`, `shouldRetryOnError`, `errorRetryCount: 5`, `errorRetryInterval: 3000`, `keepPreviousData`, and a custom `onErrorRetry` that skips 4xx and otherwise calls SWR's default) → own Route Handler `app/api/posts/route.ts` (validates `userId`: empty = all posts, invalid = 400, upstream failure = 502) → JSONPlaceholder. Search: `userId` input debounced 500 ms with `hooks/useDebounce.ts`, validated in the client (invalid = `null` SWR key, no request), SWR key `/api/posts` or `/api/posts?userId=N`; the fetcher throws a `FetchError` with the HTTP status. Shared type in `types/post.ts`; presentational `components/PostCard.tsx`.
 > Constraints: keep it simple, no over-engineering, no extra features; code and comments in English; Cache Components disabled; one branch + pull request per step.
-> Current status: steps 1–3 done. Next: step 4 (debounced search through the API) and optional step 5 (SWR `onLoadingSlow` notice).
+> Current status: steps 1–4 done. Next: optional step 5 (SWR `onLoadingSlow` notice).
 
 ---
 
