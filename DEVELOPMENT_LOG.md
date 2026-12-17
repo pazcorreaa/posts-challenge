@@ -84,8 +84,8 @@ posts-challenge/
 │   │       └── route.ts      # Own API: validates userId, proxies JSONPlaceholder
 │   ├── posts/
 │   │   └── page.tsx          # /posts page: SWR fetching + UI states
-│   ├── layout.tsx            # Root layout (default from create-next-app)
-│   ├── page.tsx              # Home page (still the default template, see Pending)
+│   ├── layout.tsx            # Root layout: fonts and page metadata (title, description)
+│   ├── page.tsx              # Home page: redirects to /posts
 │   └── globals.css
 ├── components/
 │   └── PostCard.tsx          # Presentational card for one post
@@ -211,6 +211,7 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 | 2026-12-17 | 1 | Project created with `create-next-app`; `assumptions.md` added | Initial commits |
 | 2026-12-17 | 2 | Repo connected to Vercel; production at `posts-challenge.vercel.app`; preview deploys tested | PR #1 |
 | 2026-12-17 | 3 | `Post` type, `/api/posts` Route Handler, `PostCard` component and `/posts` page with SWR retries | PR #2 |
+| 2026-12-17 | - | Home page redirects to /posts; page title and description updated | - |
 
 ---
 
@@ -218,8 +219,8 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 
 - [ ] **Step 4 – Search:** input for `userId`, debounced, that changes the SWR key to `/api/posts?userId=X`. Handle the 400 for invalid input in the UI. Decide and document the debounce delay. Consider `keepPreviousData` so results don't flash empty while typing.
 - [ ] **Step 5 – Slow connection notification:** SWR `loadingTimeout` + `onLoadingSlow` to show a notice; hide it when the request finishes. Decide and document the threshold.
-- [ ] Replace the default home page (`app/page.tsx`): redirect `/` to `/posts`.
-- [ ] Update `title` and `description` in `app/layout.tsx` (still "Create Next App").
+- [x] Replace the default home page (`app/page.tsx`): redirect `/` to `/posts`.
+- [x] Update `title` and `description` in `app/layout.tsx`.
 - [ ] Rewrite `assumptions.md` in English with the actual decisions.
 - [ ] Replace the default `README.md` (what it is, live link, how to run, decisions summary).
 
