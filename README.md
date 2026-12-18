@@ -1,36 +1,70 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Posts Challenge
 
-## Getting Started
+A Next.js app that lists posts and filters them by user, built to work well on slow or unstable connections.
 
-First, run the development server:
+**Live demo:** https://posts-challenge.vercel.app
+
+## Features
+
+- Lists all 100 posts from [JSONPlaceholder](https://jsonplaceholder.typicode.com/posts) as cards.
+- Search by user ID, debounced (500 ms) and validated before any request is sent.
+- Automatic retries with backoff after errors, and an automatic refetch when the connection comes back.
+- No retries for rejected (4xx) requests.
+- Previous results stay visible while a new search loads.
+- A notice when a request takes longer than 3 seconds.
+- Clear loading, empty and error states, with a "Try again" button.
+
+## Tech stack
+
+- [Next.js 16](https://nextjs.org) (App Router) with a Route Handler as a thin API layer
+- React 19 and TypeScript
+- [SWR 2](https://swr.vercel.app) for data fetching, caching and retries
+- [Tailwind CSS 4](https://tailwindcss.com) for styling
+- Deployed on [Vercel](https://vercel.com)
+
+## Run locally
+
+Requires Node.js 20.9 or later.
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Then open http://localhost:3000/posts (`/` redirects there).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Other checks:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run lint
+npx tsc --noEmit
+```
 
-## Learn More
+## Project structure
 
-To learn more about Next.js, take a look at the following resources:
+```
+app/
+  api/posts/route.ts   # GET /api/posts?userId=N: validates input, calls JSONPlaceholder
+  posts/page.tsx       # /posts page: search, SWR fetching and UI states
+  page.tsx             # redirects / to /posts
+components/PostCard.tsx  # card for one post
+hooks/useDebounce.ts     # generic debounce hook
+types/post.ts            # Post type shared by the API and the UI
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## How to test slow and offline connections
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Open Chrome DevTools (F12) and go to the **Network** tab:
 
-## Deploy on Vercel
+- **Slow connection:** in the throttling menu, add a custom profile with **4000 ms latency** and select it. Reload `/posts` or search for a new user ID: after 3 seconds the "taking longer than usual" notice appears, and it disappears when the posts load.
+- **Offline:** with posts loaded, select **Offline**. Searches already made still show; a new search shows an error and keeps retrying. Switch back to **No throttling** and the posts load on their own.
+- **Server errors:** right-click the `posts` request and choose **Block request URL**, then reload. The error box appears and SWR retries in the background. Unblock it in the **Network request blocking** panel and the posts load on the next retry, or with "Try again".
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Documentation
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- [assumptions.md](assumptions.md): assumptions and decisions, for evaluators.
+- [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md): full development log with architecture, code walkthrough, decision log and history.
+
+## Use of AI
+
+I used Claude (an AI assistant) to plan the work, explain concepts, and write and review a large part of the code. I guided each step, made the decisions, and reviewed, ran and tested everything myself before committing. I can explain every part of the code and every decision in this project.
