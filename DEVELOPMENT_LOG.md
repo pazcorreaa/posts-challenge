@@ -246,10 +246,11 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 | 2026-12-17 | 1 | Project created with `create-next-app`; `assumptions.md` added | Initial commits |
 | 2026-12-17 | 2 | Repo connected to Vercel; production at `posts-challenge.vercel.app`; preview deploys tested | PR #1 |
 | 2026-12-17 | 3 | `Post` type, `/api/posts` Route Handler, `PostCard` component and `/posts` page with SWR retries | PR #2 |
-| 2026-12-17 | - | Home page redirects to /posts; page title and description updated | - |
+| 2026-12-17 | - | Home page redirects to /posts; page title and description updated | PR #3 |
 | 2026-12-17 | 4 | Debounced `userId` search (`useDebounce` hook, 500 ms), client validation, no retries on 4xx, `keepPreviousData`, results summary and "Updating…" indicator | PR #4 |
 | 2026-12-17 | - | Fix: hide "Loading posts..." while the error box is shown | PR #5 |
-| 2026-12-17 | 5 | Slow-connection notice: `loadingTimeout: 3000` + `onLoadingSlow`, hidden on success/error and when the search changes | - |
+| 2026-12-17 | 5 | Slow-connection notice: `loadingTimeout: 3000` + `onLoadingSlow`, hidden on success/error and when the search changes | PR #6 |
+| 2026-12-17 | - | `assumptions.md` rewritten in English for the evaluators; project `README.md` replaces the default one | - |
 
 ---
 
@@ -259,8 +260,8 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 - [x] **Step 5 – Slow connection notification:** SWR `loadingTimeout` (3 s) + `onLoadingSlow` show an amber notice; it hides when the request finishes or the search changes.
 - [x] Replace the default home page (`app/page.tsx`): redirect `/` to `/posts`.
 - [x] Update `title` and `description` in `app/layout.tsx`.
-- [ ] Rewrite `assumptions.md` in English with the actual decisions.
-- [ ] Replace the default `README.md` (what it is, live link, how to run, decisions summary).
+- [x] Rewrite `assumptions.md` in English with the actual decisions.
+- [x] Replace the default `README.md` (what it is, live link, how to run, decisions summary).
 
 ---
 
@@ -272,7 +273,7 @@ Paste this block at the start of a prompt about this project:
 > Goal: list posts from JSONPlaceholder (`/posts`, 100 posts, userId 1–10) and filter them by `userId`; target users have bad or unstable connections.
 > Architecture: browser page `app/posts/page.tsx` (client component, SWR with `revalidateOnReconnect`, `shouldRetryOnError`, `errorRetryCount: 5`, `errorRetryInterval: 3000`, `keepPreviousData`, and a custom `onErrorRetry` that skips 4xx and otherwise calls SWR's default) → own Route Handler `app/api/posts/route.ts` (validates `userId`: empty = all posts, invalid = 400, upstream failure = 502) → JSONPlaceholder. Search: `userId` input debounced 500 ms with `hooks/useDebounce.ts`, validated in the client (invalid = `null` SWR key, no request), SWR key `/api/posts` or `/api/posts?userId=N`; the fetcher throws a `FetchError` with the HTTP status. Slow connection: `loadingTimeout: 3000` + `onLoadingSlow` store the slow request's key; `onSuccess`/`onError` clear it; the amber notice shows only when that key equals the current key and there is no error. Shared type in `types/post.ts`; presentational `components/PostCard.tsx`.
 > Constraints: keep it simple, no over-engineering, no extra features; code and comments in English; Cache Components disabled; one branch + pull request per step.
-> Current status: steps 1–5 done. Remaining: rewrite `assumptions.md` and `README.md`.
+> Current status: all 5 steps done; `assumptions.md` and `README.md` written. No pending work.
 
 ---
 
