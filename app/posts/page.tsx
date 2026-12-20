@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import useSWR, { SWRConfig, useSWRConfig } from "swr";
 import type { Post } from "@/types/post";
 import PostCard from "@/components/PostCard";
+import PostCardSkeleton from "@/components/PostCardSkeleton";
 import { useDebounce } from "@/hooks/useDebounce";
 
 const SEARCH_DEBOUNCE_MS = 500;
@@ -118,14 +119,18 @@ export default function PostsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-8">
-      <h1 className="mb-6 text-3xl font-bold text-gray-900">Posts</h1>
+    <main className="mx-auto w-full max-w-2xl px-4 pb-16 pt-10 sm:px-6 sm:pt-14">
+      <header className="mb-8">
+        <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+          Posts
+        </h1>
+        <p className="mt-2 text-base text-muted">
+          Browse posts by user, even on a slow connection.
+        </p>
+      </header>
 
-      <div className="mb-6">
-        <label
-          htmlFor="user-id"
-          className="mb-1 block text-sm font-medium text-gray-700"
-        >
+      <div className="mb-8">
+        <label htmlFor="user-id" className="mb-2 block text-sm font-medium text-ink">
           Filter by user ID
         </label>
         <div className="flex gap-2">
@@ -139,22 +144,22 @@ export default function PostsPage() {
             onChange={(e) => setSearch(e.target.value)}
             aria-invalid={!isValid}
             aria-describedby={isValid ? "user-id-help" : "user-id-help user-id-error"}
-            className="w-full max-w-xs rounded-md border border-gray-300 px-3 py-2 text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200 aria-invalid:border-red-500"
+            className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3.5 text-base text-ink tabular-nums outline-none transition-colors focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent/20 aria-invalid:border-red-600 aria-invalid:focus-visible:ring-red-600/20 sm:max-w-64"
           />
           <button
             type="button"
             onClick={clearSearch}
             disabled={search === ""}
-            className="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-11 shrink-0 rounded-lg border border-line bg-surface px-4 text-sm font-medium text-ink transition-colors hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:text-muted/60 disabled:hover:bg-surface"
           >
             Clear
           </button>
         </div>
-        <p id="user-id-help" className="mt-1 text-sm text-gray-500">
+        <p id="user-id-help" className="mt-2 text-sm text-muted">
           Enter a user ID, e.g. 1 to 10. Leave empty to see all posts.
         </p>
         {!isValid && (
-          <p id="user-id-error" role="alert" className="mt-1 text-sm text-red-600">
+          <p id="user-id-error" role="alert" className="mt-1 text-sm font-medium text-red-700">
             The user ID must be a positive whole number.
           </p>
         )}
@@ -165,28 +170,49 @@ export default function PostsPage() {
           {/* Always rendered (empty when hidden) so screen readers announce it when it appears. */}
           <div role="status" aria-live="polite">
             {showSlowNotice && (
-              <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900">
                 This is taking longer than usual. Your connection seems slow — we&apos;re still loading.
               </p>
             )}
           </div>
 
-          <div className="mb-4 min-h-5 text-sm text-gray-600" aria-live="polite">
-            {isUpdating && <span>Updating…</span>}
+          <div className="mb-3 flex min-h-6 items-center text-sm text-muted" aria-live="polite">
+            {isUpdating && (
+              <span className="inline-flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="size-2 rounded-full bg-accent animate-pulse motion-reduce:animate-none"
+                />
+                Updating…
+              </span>
+            )}
             {hasCurrentData && data && data.length > 0 && (
               <span>
-                Showing {data.length} {data.length === 1 ? "post" : "posts"}
-                {userId !== null && ` for user ${userId}`}
+                Showing <span className="font-medium text-ink tabular-nums">{data.length}</span>{" "}
+                {data.length === 1 ? "post" : "posts"}
+                {userId !== null && (
+                  <>
+                    {" for user "}
+                    <span className="font-medium text-ink tabular-nums">{userId}</span>
+                  </>
+                )}
               </span>
             )}
           </div>
 
-          {isLoading && !posts && !error && <p className="text-gray-500">Loading posts...</p>}
+          {isLoading && !posts && !error && (
+            <div className="grid gap-3 sm:gap-4">
+              <p className="sr-only">Loading posts</p>
+              <PostCardSkeleton />
+              <PostCardSkeleton />
+              <PostCardSkeleton />
+            </div>
+          )}
 
           {error && !hasCurrentData && (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">
-              <p className="font-medium">We couldn&apos;t load the posts.</p>
-              <p className="text-sm">
+            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-4 text-sm text-red-900">
+              <p className="font-semibold">We couldn&apos;t load the posts.</p>
+              <p className="mt-1 leading-relaxed text-red-800">
                 {isClientError(error)
                   ? "The request was rejected. Check the user ID and try again."
                   : "Check your connection. We'll keep retrying automatically."}
@@ -194,7 +220,7 @@ export default function PostsPage() {
               <button
                 type="button"
                 onClick={() => mutate()}
-                className="mt-3 rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
+                className="mt-3 h-10 rounded-lg bg-red-700 px-4 font-medium text-white transition-colors hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
               >
                 Try again
               </button>
@@ -202,15 +228,24 @@ export default function PostsPage() {
           )}
 
           {hasCurrentData && data && data.length === 0 && (
-            <p className="text-gray-500">
-              {userId !== null
-                ? `No posts found for user ${userId}.`
-                : "No posts found."}
-            </p>
+            <div className="rounded-xl border border-dashed border-line px-5 py-10 text-center">
+              <p className="font-medium text-ink">
+                {userId !== null
+                  ? `No posts found for user ${userId}.`
+                  : "No posts found."}
+              </p>
+              {userId !== null && (
+                <p className="mt-1 text-sm text-muted">Try a user ID from 1 to 10.</p>
+              )}
+            </div>
           )}
 
           {posts && posts.length > 0 && (
-            <div className="grid gap-4">
+            // While a new search loads, the previous results are dimmed to show they are outdated.
+            <div
+              aria-busy={isUpdating}
+              className={`grid gap-3 transition-opacity sm:gap-4 ${isUpdating ? "opacity-60" : ""}`}
+            >
               {posts.map((post) => (
                 <PostCard key={post.id} post={post} />
               ))}
