@@ -6,20 +6,18 @@ type PostCardProps = {
 
 export default function PostCard({ post }: PostCardProps) {
   return (
-    <article className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition hover:shadow-md">
-      <div className="mb-3 flex items-center justify-between text-xs">
-        <span className="rounded-full bg-blue-50 px-2.5 py-1 font-medium text-blue-700">
-          User {post.userId}
-        </span>
-        <span className="text-gray-400">#{post.id}</span>
+    <article className="rounded-xl border border-line bg-surface p-5 sm:p-6">
+      <div className="mb-2 flex items-baseline justify-between gap-4 text-sm">
+        <span className="font-medium text-accent">User {post.userId}</span>
+        <span className="text-muted tabular-nums">Post {post.id}</span>
       </div>
 
       {/* The API text is lowercase, so we capitalize the first letter with CSS */}
-      <h2 className="mb-2 text-lg font-semibold text-gray-900 first-letter:uppercase">
+      <h2 className="mb-2 text-lg font-semibold leading-snug text-ink text-pretty first-letter:uppercase">
         {post.title}
       </h2>
 
-      <p className="whitespace-pre-line text-sm leading-relaxed text-gray-600 first-letter:uppercase">
+      <p className="whitespace-pre-line text-[15px] leading-relaxed text-muted first-letter:uppercase">
         {post.body}
       </p>
     </article>

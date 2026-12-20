@@ -88,7 +88,8 @@ posts-challenge/
 │   ├── page.tsx              # Home page: redirects to /posts
 │   └── globals.css
 ├── components/
-│   └── PostCard.tsx          # Presentational card for one post
+│   ├── PostCard.tsx          # Presentational card for one post
+│   └── PostCardSkeleton.tsx  # Loading placeholder with the same shape as PostCard
 ├── hooks/
 │   └── useDebounce.ts        # Generic debounce hook used by the search input
 ├── types/
@@ -128,8 +129,22 @@ The shape of a post, as returned by JSONPlaceholder: `userId`, `id`, `title`, `b
 Purely presentational: receives a `post` and renders it. It does no fetching and holds no state.
 
 - Uses `<article>` (semantic HTML for a self-contained item).
-- Shows a "User N" badge (the field users filter by), the post number, the title and the body.
+- Shows "User N" in the accent color (the field users filter by), "Post N", the title and the body.
 - `first-letter:uppercase` capitalizes the lowercase API text without changing the data; `whitespace-pre-line` keeps the line breaks in `body`.
+- Bordered card with no shadow or hover effect: the cards are not clickable, so they should not look interactive.
+
+### `components/PostCardSkeleton.tsx`
+
+Placeholder shown three times during the first load, with the same border, padding and line layout as `PostCard`, so the page does not jump when the posts arrive.
+
+- `aria-hidden="true"`: the page announces a single sr-only "Loading posts" text instead of three empty boxes.
+- `animate-pulse` with `motion-reduce:animate-none`, so the pulse stops for users who ask for reduced motion.
+
+### `app/globals.css` (design tokens)
+
+- Tailwind 4 `@theme` colors used across the page: `paper` (page background), `surface` (cards and input), `ink` (text), `muted` (secondary text), `line` (borders, skeletons) and a single `accent` (focus, user label, activity).
+- `body` uses the Geist font configured in `app/layout.tsx` (the template forced Arial, so Geist was loaded but not used).
+- Light theme only (see decision 17).
 
 ### `hooks/useDebounce.ts`
 
@@ -171,11 +186,11 @@ Client component (`"use client"`), because SWR runs in the browser.
   - While SWR retries after an error, the error persists, so the red error box shows and the notice stays hidden.
   - Amber, non-blocking banner above the results, inside a `role="status"` / `aria-live="polite"` region that is always rendered, so screen readers announce it when it appears.
 - **UI states:**
-  - First load: "Loading posts...".
+  - First load: three `PostCardSkeleton`s plus an sr-only "Loading posts" text.
   - Any request with no data on screen yet that takes over 3 s: amber "This is taking longer than usual…" banner.
-  - New search loading with previous results visible: "Updating…" above the list (in an `aria-live` region).
+  - New search loading with previous results visible: "Updating…" above the list (in an `aria-live` region); the previous results are dimmed (`opacity-60`) and marked `aria-busy`.
   - Success: summary ("Showing 10 posts for user 3" / "Showing 100 posts") and a grid of `PostCard`s, keyed by `post.id`.
-  - Empty result: "No posts found for user 11."
+  - Empty result: "No posts found for user 11." plus the hint "Try a user ID from 1 to 10."
   - Error **with no data for the current search**: red message plus a "Try again" button (`mutate()`). For network/5xx errors it says it keeps retrying; for 4xx it asks to check the user ID.
   - Invalid input: only the inline error; no request and no results.
 - If a refresh fails for a search that already has data, the user keeps seeing those posts instead of an error. This fits users with unstable connections.
@@ -202,6 +217,7 @@ Client component (`"use client"`), because SWR runs in the browser.
 | 14 | No retries on 4xx responses | A bad request fails the same way every time; retrying only wastes the user's data and battery | Relies on the API returning correct status codes |
 | 15 | `keepPreviousData` for searches | The list does not flash empty while a new search loads; an "Updating…" note shows that it is refreshing | The page must check that the visible data belongs to the current search |
 | 16 | Slow-connection notice after 3 s, as an amber banner | The API normally answers in well under 1 s, so 3 s signals a real problem; shorter would flash on ordinary hiccups, longer would leave users wondering if the app is broken. Amber, not red, because nothing failed: the request is still running | On very slow networks the notice appears often; the threshold is a guess, not measured on real users |
+| 17 | Remove the template's dark mode; light theme only | The `create-next-app` dark mode only darkened the page background while the page kept dark text, so it was broken (dark text on a near-black background). A proper dark theme is extra work beyond the challenge | Users with a system dark theme see a light page |
 
 ---
 
@@ -225,7 +241,7 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 
 1. **Reconnect:** with posts loaded, switch "No throttling" to **Offline**, then back. A new request to `posts` appears automatically.
 2. **Error + retry:** right-click the `posts` request → **Block request URL**, reload. The error box appears and retries show up in the list. Unblock it (Network request blocking panel) and the posts load on the next retry, or with "Try again".
-3. **Slow connection (step 5):** use the **Slow 3G** preset.
+3. **Slow connection (step 5):** add a custom throttling profile with **4000 ms latency** (the **Slow 3G** preset may stay under the 3 s threshold).
 
 ---
 
@@ -250,7 +266,8 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 | 2026-12-17 | 4 | Debounced `userId` search (`useDebounce` hook, 500 ms), client validation, no retries on 4xx, `keepPreviousData`, results summary and "Updating…" indicator | PR #4 |
 | 2026-12-17 | - | Fix: hide "Loading posts..." while the error box is shown | PR #5 |
 | 2026-12-17 | 5 | Slow-connection notice: `loadingTimeout: 3000` + `onLoadingSlow`, hidden on success/error and when the search changes | PR #6 |
-| 2026-12-17 | - | `assumptions.md` rewritten in English for the evaluators; project `README.md` replaces the default one | - |
+| 2026-12-17 | - | `assumptions.md` rewritten in English for the evaluators; project `README.md` replaces the default one | PR #7 |
+| 2026-12-20 | - | UI polish: header, design tokens in `globals.css`, Geist font applied, `PostCardSkeleton` loading state, refined cards, input, banners and summary, dimmed results while updating, template dark mode removed | - |
 
 ---
 
@@ -273,7 +290,8 @@ Paste this block at the start of a prompt about this project:
 > Goal: list posts from JSONPlaceholder (`/posts`, 100 posts, userId 1–10) and filter them by `userId`; target users have bad or unstable connections.
 > Architecture: browser page `app/posts/page.tsx` (client component, SWR with `revalidateOnReconnect`, `shouldRetryOnError`, `errorRetryCount: 5`, `errorRetryInterval: 3000`, `keepPreviousData`, and a custom `onErrorRetry` that skips 4xx and otherwise calls SWR's default) → own Route Handler `app/api/posts/route.ts` (validates `userId`: empty = all posts, invalid = 400, upstream failure = 502) → JSONPlaceholder. Search: `userId` input debounced 500 ms with `hooks/useDebounce.ts`, validated in the client (invalid = `null` SWR key, no request), SWR key `/api/posts` or `/api/posts?userId=N`; the fetcher throws a `FetchError` with the HTTP status. Slow connection: `loadingTimeout: 3000` + `onLoadingSlow` store the slow request's key; `onSuccess`/`onError` clear it; the amber notice shows only when that key equals the current key and there is no error. Shared type in `types/post.ts`; presentational `components/PostCard.tsx`.
 > Constraints: keep it simple, no over-engineering, no extra features; code and comments in English; Cache Components disabled; one branch + pull request per step.
-> Current status: all 5 steps done; `assumptions.md` and `README.md` written. No pending work.
+> UI: Tailwind 4 design tokens in `app/globals.css` (`paper`, `surface`, `ink`, `muted`, `line`, one `accent`), Geist font, light theme only; `components/PostCardSkeleton.tsx` for the first load.
+> Current status: all 5 steps done; `assumptions.md` and `README.md` written; UI polished. No pending work.
 
 ---
 
