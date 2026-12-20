@@ -13,6 +13,7 @@ A Next.js app that lists posts and filters them by user, built to work well on s
 - Previous results stay visible while a new search loads.
 - A notice when a request takes longer than 3 seconds.
 - Clear loading, empty and error states, with a "Try again" button.
+- Loading skeletons shaped like the post cards, and a mobile-friendly layout (works from 375 px wide, with visible keyboard focus).
 
 ## Tech stack
 
@@ -48,6 +49,7 @@ app/
   posts/page.tsx       # /posts page: search, SWR fetching and UI states
   page.tsx             # redirects / to /posts
 components/PostCard.tsx  # card for one post
+components/PostCardSkeleton.tsx  # loading placeholder with the card's shape
 hooks/useDebounce.ts     # generic debounce hook
 types/post.ts            # Post type shared by the API and the UI
 ```
