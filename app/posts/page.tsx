@@ -121,16 +121,17 @@ export default function PostsPage() {
   return (
     <main className="mx-auto w-full max-w-2xl px-4 pb-16 pt-10 sm:px-6 sm:pt-14">
       <header className="mb-8">
-        <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+        <h1 className="text-3xl font-semibold tracking-tight text-navy sm:text-4xl">
           Posts
         </h1>
-        <p className="mt-2 text-base text-muted">
+        {/* Text on the beige background is navy: teal is below 4.5:1 there */}
+        <p className="mt-2 text-base text-navy">
           Browse posts by user, even on a slow connection.
         </p>
       </header>
 
       <div className="mb-8">
-        <label htmlFor="user-id" className="mb-2 block text-sm font-medium text-ink">
+        <label htmlFor="user-id" className="mb-2 block text-sm font-medium text-navy">
           Filter by user ID
         </label>
         <div className="flex gap-2">
@@ -144,18 +145,18 @@ export default function PostsPage() {
             onChange={(e) => setSearch(e.target.value)}
             aria-invalid={!isValid}
             aria-describedby={isValid ? "user-id-help" : "user-id-help user-id-error"}
-            className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3.5 text-base text-ink tabular-nums outline-none transition-colors focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent/20 aria-invalid:border-red-600 aria-invalid:focus-visible:ring-red-600/20 sm:max-w-64"
+            className="h-11 min-w-0 flex-1 rounded-lg border border-teal bg-white px-3.5 text-base text-navy tabular-nums outline-none transition-colors focus-visible:border-teal focus-visible:ring-2 focus-visible:ring-teal aria-invalid:border-red-700 aria-invalid:focus-visible:ring-red-700 sm:max-w-64"
           />
           <button
             type="button"
             onClick={clearSearch}
             disabled={search === ""}
-            className="h-11 shrink-0 rounded-lg border border-line bg-surface px-4 text-sm font-medium text-ink transition-colors hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:text-muted/60 disabled:hover:bg-surface"
+            className="h-11 shrink-0 rounded-lg border border-sky bg-white px-4 text-sm font-medium text-navy transition-colors hover:bg-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal disabled:cursor-not-allowed disabled:text-navy/60 disabled:hover:bg-white"
           >
             Clear
           </button>
         </div>
-        <p id="user-id-help" className="mt-2 text-sm text-muted">
+        <p id="user-id-help" className="mt-2 text-sm text-navy">
           Enter a user ID, e.g. 1 to 10. Leave empty to see all posts.
         </p>
         {!isValid && (
@@ -170,30 +171,30 @@ export default function PostsPage() {
           {/* Always rendered (empty when hidden) so screen readers announce it when it appears. */}
           <div role="status" aria-live="polite">
             {showSlowNotice && (
-              <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900">
+              <p className="mb-4 rounded-lg border border-amber-300 border-l-4 border-l-amber-500 bg-white px-4 py-3 text-sm leading-relaxed text-amber-900">
                 This is taking longer than usual. Your connection seems slow — we&apos;re still loading.
               </p>
             )}
           </div>
 
-          <div className="mb-3 flex min-h-6 items-center text-sm text-muted" aria-live="polite">
+          <div className="mb-3 flex min-h-6 items-center text-sm text-navy" aria-live="polite">
             {isUpdating && (
               <span className="inline-flex items-center gap-2">
                 <span
                   aria-hidden="true"
-                  className="size-2 rounded-full bg-accent animate-pulse motion-reduce:animate-none"
+                  className="size-2 rounded-full bg-teal animate-pulse motion-reduce:animate-none"
                 />
                 Updating…
               </span>
             )}
             {hasCurrentData && data && data.length > 0 && (
               <span>
-                Showing <span className="font-medium text-ink tabular-nums">{data.length}</span>{" "}
+                Showing <span className="font-semibold tabular-nums">{data.length}</span>{" "}
                 {data.length === 1 ? "post" : "posts"}
                 {userId !== null && (
                   <>
                     {" for user "}
-                    <span className="font-medium text-ink tabular-nums">{userId}</span>
+                    <span className="font-semibold tabular-nums">{userId}</span>
                   </>
                 )}
               </span>
@@ -210,9 +211,9 @@ export default function PostsPage() {
           )}
 
           {error && !hasCurrentData && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-4 text-sm text-red-900">
+            <div className="rounded-lg border border-red-300 border-l-4 border-l-red-700 bg-white px-4 py-4 text-sm text-red-800">
               <p className="font-semibold">We couldn&apos;t load the posts.</p>
-              <p className="mt-1 leading-relaxed text-red-800">
+              <p className="mt-1 leading-relaxed text-navy">
                 {isClientError(error)
                   ? "The request was rejected. Check the user ID and try again."
                   : "Check your connection. We'll keep retrying automatically."}
@@ -220,7 +221,7 @@ export default function PostsPage() {
               <button
                 type="button"
                 onClick={() => mutate()}
-                className="mt-3 h-10 rounded-lg bg-red-700 px-4 font-medium text-white transition-colors hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+                className="mt-3 h-10 rounded-lg bg-teal px-4 font-medium text-white transition-colors hover:bg-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
               >
                 Try again
               </button>
@@ -228,24 +229,22 @@ export default function PostsPage() {
           )}
 
           {hasCurrentData && data && data.length === 0 && (
-            <div className="rounded-xl border border-dashed border-line px-5 py-10 text-center">
-              <p className="font-medium text-ink">
+            <div className="rounded-xl border border-dashed border-sky bg-white px-5 py-10 text-center">
+              <p className="font-medium text-navy">
                 {userId !== null
                   ? `No posts found for user ${userId}.`
                   : "No posts found."}
               </p>
               {userId !== null && (
-                <p className="mt-1 text-sm text-muted">Try a user ID from 1 to 10.</p>
+                <p className="mt-1 text-sm text-teal">Try a user ID from 1 to 10.</p>
               )}
             </div>
           )}
 
           {posts && posts.length > 0 && (
-            // While a new search loads, the previous results are dimmed to show they are outdated.
-            <div
-              aria-busy={isUpdating}
-              className={`grid gap-3 transition-opacity sm:gap-4 ${isUpdating ? "opacity-60" : ""}`}
-            >
+            // No dimming while updating: lowering the opacity would drop the text below 4.5:1.
+            // The "Updating…" line and aria-busy signal that the results are outdated.
+            <div aria-busy={isUpdating} className="grid gap-3 sm:gap-4">
               {posts.map((post) => (
                 <PostCard key={post.id} post={post} />
               ))}
