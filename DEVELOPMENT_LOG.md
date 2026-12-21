@@ -130,8 +130,8 @@ The shape of a post, as returned by JSONPlaceholder: `userId`, `id`, `title`, `b
 Purely presentational: receives a `post` and renders it. It does no fetching and holds no state.
 
 - Uses `<article>` (semantic HTML for a self-contained item).
-- Shows a "User N" badge (the field users filter by; navy text on a sky-blue background), "Post N" in teal, the title and the body in navy.
-- `first-letter:uppercase` capitalizes the lowercase API text without changing the data; `whitespace-pre-line` keeps the line breaks in `body`.
+- Shows a "User N" badge (the field users filter by; navy text on a sky-blue background), the post number in a small white square with a thin navy border (with an sr-only "Post " so screen readers hear "Post 21"), the title (`<h3>`, under the "Posts" `<h2>` of the results panel) and the body in navy.
+- `first-letter:uppercase` capitalizes the lowercase API text without changing the data. The API breaks `body` into short lines; `post.body.replace(/\n/g, " ")` shows it as one flowing paragraph.
 - Hover: the border gets stronger (`teal/50`), a soft navy-tinted shadow appears and, with `motion-safe`, the card lifts 2 px. 200 ms transition. The cards are still not clickable, so there is no pointer cursor.
 
 ### `components/BackToTop.tsx`
@@ -159,8 +159,9 @@ Placeholder shown three times during the first load, with the same border, paddi
 | --- | --- | --- |
 | `navy` | `#2F4156` | Headings, main text, hover of primary buttons |
 | `teal` | `#567C8D` | Accent: primary buttons (white text), focus rings, search input border, secondary text on white |
-| `sky` | `#C8D9E6` | Decorative only: borders, "User N" badge background, skeletons, hover highlights |
+| `sky` | `#C8D9E6` | Sidebar background (navy text only, 7.2:1), "User N" badge background, skeletons, decorative borders. Never text |
 | `beige` | `#F5EFEB` | Page background |
+| `paper` | `#FAF7F5` | Results panel, between beige and white so the white cards still stand out. Navy text only (9.8:1); teal is 4.2:1 here |
 | `white` (Tailwind) | `#FFFFFF` | Cards, input, banners, empty state |
 
 - Amber (slow-connection notice) and red (errors) stay as Tailwind status colors, on white banners with a colored left border.
@@ -188,7 +189,9 @@ Client component (`"use client"`), because SWR runs in the browser.
   2. `useDebounce(search, 500)` gives the value once the user stops typing for 500 ms; it is trimmed. When the input is empty (e.g. after "Clear") the delay is `0`, so all posts show right away.
   3. `isValidUserId` checks it is empty or a positive integer (same rule as the API). If it is invalid, an inline error is shown under the input and the SWR key is `null`, so **no request is sent**.
   4. The SWR key is `/api/posts` for an empty search and `/api/posts?userId=N` otherwise. `Number(...)` normalizes the value (`03` → `3`) so equal searches share one cache entry. Changing the key is what triggers the new request.
-- **Input:** `type="text"` with `inputMode="numeric"` (numeric keyboard on mobile without the quirks of `type="number"`), a `<label>`, helper text linked with `aria-describedby`, `aria-invalid` when invalid, and a "Clear" button that empties the input and returns focus to it.
+- **Layout:** from `lg` (1024 px) a two-column grid (`340px` + the rest, max 1100 px wide). Left: a sky `<header>` with `rounded-3xl` and `lg:sticky lg:top-6`, holding the eyebrow, title, subtitle and the search (`role="search"`). Right: the results in a `<main>` panel (`bg-paper`, `rounded-3xl`) that starts with a small uppercase `<h2>` "Posts" and the results summary. Below `lg` the sky panel sits on top (not sticky) and the results follow; on phones the results panel has less padding (12 px) so the cards keep their width. A small footer "Data from JSONPlaceholder" links to the API.
+- **Input:** `type="text"` with `inputMode="numeric"` (numeric keyboard on mobile without the quirks of `type="number"`), a `<label>` "Filter by user" (shown in small capitals like the other section labels), a decorative search icon (`aria-hidden`), placeholder "e.g. 3", helper text "User IDs go from 1 to 10." linked with `aria-describedby`, `aria-invalid` when invalid, and a "Clear" button that empties the input and returns focus to it.
+- **Sky panel contrast:** every text is navy (7.2:1). The input and "Clear" stay white with a teal border (3.1:1 against sky, 3:1 needed for controls), and their focus indicator is navy. The inline error uses `red-800`, because `red-700` is 4.4:1 on sky.
 - **SWR options:**
 
 | Option | Value | Purpose |
@@ -209,8 +212,8 @@ Client component (`"use client"`), because SWR runs in the browser.
   - SWR only calls `onLoadingSlow` when the key has **no cached data**, so it covers the first load and new searches (also while "Updating…" shows the previous results), not background refreshes of data already on screen.
   - While SWR retries after an error, the error persists, so the red error box shows and the notice stays hidden.
   - Amber, non-blocking banner above the results, inside a `role="status"` / `aria-live="polite"` region that is always rendered, so screen readers announce it when it appears.
-- **Header:** a small uppercase eyebrow in Geist ("A traveler-friendly reader", written in sentence case and shown in capitals with CSS `uppercase` so screen readers do not spell it out; `tracking-[0.14em]`) above the title "Posts" in Newsreader (`font-display`, `text-5xl`, `sm:text-6xl`). Both navy on beige (9.2:1).
-- **Interaction states:** "Clear" and "Try again" use 150 ms transitions for colors, a `motion-safe:active:scale-[0.97]` press effect and a teal `focus-visible` outline. The input darkens its border on hover and shows a solid teal ring on focus.
+- **Header:** a small uppercase eyebrow in Geist ("A traveler-friendly reader", written in sentence case and shown in capitals with CSS `uppercase` so screen readers do not spell it out; `tracking-[0.14em]`) above the title "Posts" in Newsreader (`font-display`, `text-5xl`, `sm:text-6xl`). Both navy on sky (7.2:1).
+- **Interaction states:** "Clear" and "Try again" use 150 ms transitions for colors and a `motion-safe:active:scale-[0.97]` press effect. "Try again" has a teal `focus-visible` outline; "Clear" (on sky) a navy one. The input darkens its border to navy on hover and shows a solid navy ring on focus.
 - **Results fade-in:** `shownKey` is the key of the search whose results are on screen. It is updated during render only when the current search has its own data (`hasCurrentData`), so it does not change while "Updating…" shows the previous results. The results list and the empty state use `key={shownKey}`: a new search remounts them and the `motion-safe:animate-fade-in` animation plays once; other re-renders keep the same element and do not replay it.
 - **UI states:**
   - First load: three `PostCardSkeleton`s plus an sr-only "Loading posts" text.
@@ -247,6 +250,7 @@ Client component (`"use client"`), because SWR runs in the browser.
 | 17 | Remove the template's dark mode; light theme only | The `create-next-app` dark mode only darkened the page background while the page kept dark text, so it was broken (dark text on a near-black background). A proper dark theme is extra work beyond the challenge | Users with a system dark theme see a light page |
 | 18 | Five-color palette with WCAG AA contrast for all text | Roles: navy for headings and text, teal as the single accent (primary buttons, focus, input border, secondary text on white), sky blue decorative only, beige page background, white surfaces; amber and red kept as status colors. Teal is exactly 4.5:1 on white, so three exceptions keep every text at AA: (1) navy text on the sky "User N" badge (teal on sky is 3.1:1); (2) navy, not teal, for secondary text on beige (teal is 3.95:1 there); (3) no dimming of the previous results while updating, because lower opacity drops the text below 4.5:1. The teal input border meets the 3:1 rule for controls (3.95:1 on beige). Checked with a Playwright script that measures every visible text in 9 states | Teal has no margin at 4.5:1, so any lighter shade or opacity on teal text would fail; secondary text on beige has less visual hierarchy |
 | 19 | Subtle motion and an editorial serif title | Motion only answers the user or shows what changed: hover and press feedback (150–200 ms), a 200 ms fade-in when a search's results arrive (replayed once per search via `key={shownKey}`, not on every render), and a smooth scroll for "Back to top". Every movement is behind `motion-safe`, and the scroll is instant with reduced motion; nothing delays the content. The title uses Newsreader, an editorial serif designed for screens with an optical-size axis, chosen over Cormorant Garamond (thin hairlines that fade on cheap screens) and Fraunces (very common, more playful). The body stays in Geist. The eyebrow ("A traveler-friendly reader") names who the app is for, without hardcoding data counts that could go out of date. "Back to top" focuses the search so the user can type right away | One more font file to download (only for the title); a floating button can briefly cover the corner of a card while scrolling on mobile |
+| 20 | Sticky search sidebar and shorter helper text | On wide screens the search moves to a sky-blue sidebar that stays visible while scrolling, so the user can start a new search from anywhere in the list, and the results get their own light panel; this separates "what I'm looking for" from "what I found". The look takes ideas from a design reference (soft sidebar, large rounded corners, small uppercase section labels, a number in a white square) without copying it. On phones and tablets the sidebar becomes a top panel, because a sticky panel would take too much of a small screen. All text on sky is navy (teal would be 3.1:1). The helper text became "User IDs go from 1 to 10." with the placeholder "e.g. 3": it tells the user the valid range directly, and "leave empty to see all posts" was dropped because an empty box already shows all posts. The range comes from the known JSONPlaceholder data (see `assumptions.md`) | The range is fixed in the text and would need updating if the data changed; on desktop the sidebar uses width that the cards could otherwise use |
 
 ---
 
@@ -298,7 +302,8 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 | 2026-12-17 | - | `assumptions.md` rewritten in English for the evaluators; project `README.md` replaces the default one | PR #7 |
 | 2026-12-20 | - | UI polish: header, design tokens in `globals.css`, Geist font applied, `PostCardSkeleton` loading state, refined cards, input, banners and summary, dimmed results while updating, template dark mode removed | PR #8 |
 | 2026-12-21 | - | New color palette (navy, teal, sky blue, beige, white) as theme tokens; teal input border; white banners; dimming while updating removed; all text checked at WCAG AA | PR #9 |
-| 2026-12-21 | - | Interactions: "Back to top" button, hover/press/focus states on cards, buttons and input, results fade-in per search, Newsreader title with an eyebrow; all behind `motion-safe` and checked with Playwright | - |
+| 2026-12-21 | - | Interactions: "Back to top" button, hover/press/focus states on cards, buttons and input, results fade-in per search, Newsreader title with an eyebrow; all behind `motion-safe` and checked with Playwright | PR #10 |
+| 2026-12-21 | - | Layout: sticky sky-blue search sidebar on desktop (top panel on mobile), results in a light panel with a "Posts" heading, new helper text and placeholder, post number in a white square, post body as one paragraph, "Data from JSONPlaceholder" footer; checked with the Playwright MCP | - |
 
 ---
 
