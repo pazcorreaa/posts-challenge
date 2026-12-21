@@ -83,16 +83,26 @@ posts-challenge/
 │   │   └── posts/
 │   │       └── route.ts      # Own API: validates userId, proxies JSONPlaceholder
 │   ├── posts/
-│   │   └── page.tsx          # /posts page: SWR fetching + UI states
+│   │   └── page.tsx          # /posts page: search state and layout; composes the panels
 │   ├── layout.tsx            # Root layout: fonts and page metadata (title, description)
 │   ├── page.tsx              # Home page: redirects to /posts
 │   └── globals.css
 ├── components/
+│   ├── posts/                # Pieces used only by the /posts page
+│   │   ├── SearchPanel.tsx   # Sidebar: title, userId input, Clear, helper text, inline error
+│   │   ├── ResultsPanel.tsx  # "Posts" heading, summary, skeletons, list; picks the state to show
+│   │   ├── SlowNotice.tsx    # Amber "taking longer than usual" notice (live region)
+│   │   ├── LoadError.tsx     # Red error box with "Try again"
+│   │   └── EmptyState.tsx    # "No posts found for user N."
 │   ├── BackToTop.tsx         # Floating "Back to top" button (scrolls up, focuses the search)
 │   ├── PostCard.tsx          # Presentational card for one post
 │   └── PostCardSkeleton.tsx  # Loading placeholder with the same shape as PostCard
 ├── hooks/
-│   └── useDebounce.ts        # Generic debounce hook used by the search input
+│   ├── useDebounce.ts        # Generic debounce hook used by the search input
+│   └── usePosts.ts           # Data logic of /posts: debounce, validation, SWR, derived UI state
+├── lib/
+│   ├── fetcher.ts            # SWR fetcher, FetchError and isClientError
+│   └── userId.ts             # parseUserId: the userId rule shared by the page and the API
 ├── types/
 │   └── post.ts               # Post type shared by the API and the UI
 ├── assumptions.md            # Assumptions required by the challenge
@@ -100,7 +110,7 @@ posts-challenge/
 └── package.json
 ```
 
-`api/` and `posts/` live inside `app/` because Next.js builds the URLs from that folder structure. `components/`, `hooks/` and `types/` live at the root because they are not routes. A `route.ts` and a `page.tsx` cannot share the same folder, which is why the API lives under `app/api/`.
+`api/` and `posts/` live inside `app/` because Next.js builds the URLs from that folder structure. `components/`, `hooks/`, `lib/` and `types/` live at the root because they are not routes. Components used only by `/posts` are grouped in `components/posts/`; the ones that could be reused elsewhere (`PostCard`, `PostCardSkeleton`, `BackToTop`) stay in `components/`. A `route.ts` and a `page.tsx` cannot share the same folder, which is why the API lives under `app/api/`.
 
 ---
 
@@ -117,11 +127,11 @@ The shape of a post, as returned by JSONPlaceholder: `userId`, `id`, `title`, `b
 | No `userId`, or empty (`?userId=`) | No filter | 200 with all 100 posts |
 | Valid `userId` (positive integer) | Calls `.../posts?userId=X` | 200 with that user's posts |
 | `userId` that exists in no post (e.g. `11`) | Calls the API normally | 200 with `[]` (not an error; the UI shows an empty state) |
-| Invalid `userId` (`abc`, `0`, `-1`, `1.5`) | Rejected before calling JSONPlaceholder | 400 `{ "error": "userId must be a positive integer" }` |
+| Invalid `userId` (`abc`, `0`, `-1`, `1.5`, `3.0`, `1e1`, `+3`) | Rejected before calling JSONPlaceholder | 400 `{ "error": "userId must be a positive integer" }` |
 | JSONPlaceholder responds with an error | - | 502 `{ "error": "Failed to fetch posts from the external service" }` |
 | JSONPlaceholder unreachable (network error, timeout) | Caught by `try/catch` | 502 `{ "error": "The external service is unreachable" }` |
 
-- Validation uses `Number(...)` plus `Number.isInteger(...)` and `> 0`.
+- Validation uses `parseUserId` from `lib/userId.ts`, the same function as the page (see decision 21). The value is trimmed and must be digits only and above 0; `Number(...)` normalizes it (`03` → `3`).
 - **Why 502:** it means "the upstream service failed", which is accurate and distinguishes it from bugs in our own code (500). Returning an error status matters: it makes SWR detect the failure and retry.
 - Route Handlers are **not cached by default** in this Next.js version, so every request reaches JSONPlaceholder. Caching is handled on the client by SWR.
 
@@ -179,15 +189,28 @@ Placeholder shown three times during the first load, with the same border, paddi
 - Its **cleanup** (`clearTimeout`) runs before the next effect and on unmount. That cancels the pending update on each new keystroke, so only the last value of a burst survives (that is the debounce), and no state is set after the component unmounts.
 - Generic (`<T>`), so it works for any type; it is not tied to the search.
 
-### `app/posts/page.tsx`
+### `lib/userId.ts`
 
-Client component (`"use client"`), because SWR runs in the browser.
+`parseUserId(value: string | null)` returns `{ valid: true, userId: null }` for an empty or missing value (no filter), `{ valid: true, userId: N }` for digits above 0, and `{ valid: false }` for anything else. It trims the value, and `Number(...)` normalizes it (`03` → `3`). Used by the page (inside `usePosts`) and by the API route, so the rule lives in one place.
 
-- **Fetcher:** calls the API and **throws a `FetchError` if `!res.ok`**. The error carries the HTTP `status`. Without the throw, SWR would treat a 400/502 as valid data and would not retry.
+### `lib/fetcher.ts`
+
+- **`fetcher`:** calls the API and **throws a `FetchError` if `!res.ok`**. The error carries the HTTP `status`. Without the throw, SWR would treat a 400/502 as valid data and would not retry.
+- **`isClientError`:** true for a `FetchError` with a 4xx status. Used by `usePosts` (no retries on 4xx) and by `ResultsPanel` (which message the error box shows).
+
+### `app/posts/page.tsx`, `hooks/usePosts.ts` and `components/posts/`
+
+The page is split in three layers (see decision 21):
+
+- **`app/posts/page.tsx`** (client component, `"use client"`, because SWR runs in the browser) holds only the input text (`search`), the input ref and `clearSearch`, calls `usePosts(search)`, and lays out `SearchPanel`, `ResultsPanel`, the footer and `BackToTop`. The components it imports run in the browser too, so they do not need their own `"use client"`.
+- **`hooks/usePosts.ts`** holds all the data logic described below: debounce, validation, the SWR key and options, `slowKey`, `hasCurrentData`, `isUpdating`, `shownKey`. It returns only what the UI needs: `isValid`, `userId`, `currentPosts` (the current search's posts, `undefined` while it has none yet, which replaces `hasCurrentData` in the UI), `posts` (current or previous while updating), `isLoading`, `isUpdating`, `error`, `showSlowNotice`, `shownKey` and `retry`.
+- **`components/posts/`**: `SearchPanel` (props: `search`, `onSearchChange`, `onClear`, `isValid`, `inputRef`), `ResultsPanel` (the values from `usePosts` plus `onRetry`; it decides which state to show), and the three states it renders: `SlowNotice` (`show`), `LoadError` (`isClientError`, `onRetry`) and `EmptyState` (`userId`). Every component gets typed props; there is no context or state library.
+
+The rest of this section describes the behavior, which did not change with the split.
 - **Search flow:**
   1. The input value (`search`) updates on every keystroke.
   2. `useDebounce(search, 500)` gives the value once the user stops typing for 500 ms; it is trimmed. When the input is empty (e.g. after "Clear") the delay is `0`, so all posts show right away.
-  3. `isValidUserId` checks it is empty or a positive integer (same rule as the API). If it is invalid, an inline error is shown under the input and the SWR key is `null`, so **no request is sent**.
+  3. `parseUserId` checks it is empty or a positive integer (the same function the API uses). If it is invalid, an inline error is shown under the input and the SWR key is `null`, so **no request is sent**.
   4. The SWR key is `/api/posts` for an empty search and `/api/posts?userId=N` otherwise. `Number(...)` normalizes the value (`03` → `3`) so equal searches share one cache entry. Changing the key is what triggers the new request.
 - **Layout:** from `lg` (1024 px) a two-column grid (`340px` + the rest, max 1100 px wide). Left: a sky `<header>` with `rounded-3xl` and `lg:sticky lg:top-6`, holding the eyebrow, title, subtitle and the search (`role="search"`). Right: the results in a `<main>` panel (`bg-paper`, `rounded-3xl`) that starts with a small uppercase `<h2>` "Posts" and the results summary. Below `lg` the sky panel sits on top (not sticky) and the results follow; on phones the results panel has less padding (12 px) so the cards keep their width. A small footer "Data from JSONPlaceholder" links to the API.
 - **Input:** `type="text"` with `inputMode="numeric"` (numeric keyboard on mobile without the quirks of `type="number"`), a `<label>` "Filter by user" (shown in small capitals like the other section labels), a decorative search icon (`aria-hidden`), placeholder "e.g. 3", helper text "User IDs go from 1 to 10." linked with `aria-describedby`, `aria-invalid` when invalid, and a "Clear" button that empties the input and returns focus to it.
@@ -251,6 +274,7 @@ Client component (`"use client"`), because SWR runs in the browser.
 | 18 | Five-color palette with WCAG AA contrast for all text | Roles: navy for headings and text, teal as the single accent (primary buttons, focus, input border, secondary text on white), sky blue decorative only, beige page background, white surfaces; amber and red kept as status colors. Teal is exactly 4.5:1 on white, so three exceptions keep every text at AA: (1) navy text on the sky "User N" badge (teal on sky is 3.1:1); (2) navy, not teal, for secondary text on beige (teal is 3.95:1 there); (3) no dimming of the previous results while updating, because lower opacity drops the text below 4.5:1. The teal input border meets the 3:1 rule for controls (3.95:1 on beige). Checked with a Playwright script that measures every visible text in 9 states | Teal has no margin at 4.5:1, so any lighter shade or opacity on teal text would fail; secondary text on beige has less visual hierarchy |
 | 19 | Subtle motion and an editorial serif title | Motion only answers the user or shows what changed: hover and press feedback (150–200 ms), a 200 ms fade-in when a search's results arrive (replayed once per search via `key={shownKey}`, not on every render), and a smooth scroll for "Back to top". Every movement is behind `motion-safe`, and the scroll is instant with reduced motion; nothing delays the content. The title uses Newsreader, an editorial serif designed for screens with an optical-size axis, chosen over Cormorant Garamond (thin hairlines that fade on cheap screens) and Fraunces (very common, more playful). The body stays in Geist. The eyebrow ("A traveler-friendly reader") names who the app is for, without hardcoding data counts that could go out of date. "Back to top" focuses the search so the user can type right away | One more font file to download (only for the title); a floating button can briefly cover the corner of a card while scrolling on mobile |
 | 20 | Sticky search sidebar and shorter helper text | On wide screens the search moves to a sky-blue sidebar that stays visible while scrolling, so the user can start a new search from anywhere in the list, and the results get their own light panel; this separates "what I'm looking for" from "what I found". The look takes ideas from a design reference (soft sidebar, large rounded corners, small uppercase section labels, a number in a white square) without copying it. On phones and tablets the sidebar becomes a top panel, because a sticky panel would take too much of a small screen. All text on sky is navy (teal would be 3.1:1). The helper text became "User IDs go from 1 to 10." with the placeholder "e.g. 3": it tells the user the valid range directly, and "leave empty to see all posts" was dropped because an empty box already shows all posts. The range comes from the known JSONPlaceholder data (see `assumptions.md`) | The range is fixed in the text and would need updating if the data changed; on desktop the sidebar uses width that the cards could otherwise use |
+| 21 | Split the `/posts` page into a data hook and small components; one shared `userId` rule | `page.tsx` had grown to 318 lines mixing data logic and markup. The data logic (debounce, validation, SWR options, `slowKey`, `hasCurrentData`, `shownKey`) moved to a custom hook, `hooks/usePosts.ts`, instead of staying in the page: it is one connected piece (the slow notice, the "Updating…" state and the fade-in all depend on the same SWR key), and in a hook it can be read on its own while the page only shows the layout. The markup moved to `components/posts/` (`SearchPanel`, `ResultsPanel`, `SlowNotice`, `LoadError`, `EmptyState`), each with typed props and no context, because the data flows only one level down. The fetcher and `FetchError` moved to `lib/fetcher.ts`. The `userId` rule was written twice in two different ways (a regex in the page, `Number.isInteger` in the API), so the API accepted `3.0`, `1e1` and `+3` while the page rejected them; `parseUserId` in `lib/userId.ts` is now used by both, with the stricter rule (digits only, above 0). Checked by comparing the page HTML in 11 states before and after: identical | More files to open to follow one feature; `ResultsPanel` takes ten props. The API now answers 400 (same body) to `3.0`, `1e1` and `+3`, which it used to accept |
 
 ---
 
@@ -303,7 +327,8 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 | 2026-12-20 | - | UI polish: header, design tokens in `globals.css`, Geist font applied, `PostCardSkeleton` loading state, refined cards, input, banners and summary, dimmed results while updating, template dark mode removed | PR #8 |
 | 2026-12-21 | - | New color palette (navy, teal, sky blue, beige, white) as theme tokens; teal input border; white banners; dimming while updating removed; all text checked at WCAG AA | PR #9 |
 | 2026-12-21 | - | Interactions: "Back to top" button, hover/press/focus states on cards, buttons and input, results fade-in per search, Newsreader title with an eyebrow; all behind `motion-safe` and checked with Playwright | PR #10 |
-| 2026-12-21 | - | Layout: sticky sky-blue search sidebar on desktop (top panel on mobile), results in a light panel with a "Posts" heading, new helper text and placeholder, post number in a white square, post body as one paragraph, "Data from JSONPlaceholder" footer; checked with the Playwright MCP | - |
+| 2026-12-21 | - | Layout: sticky sky-blue search sidebar on desktop (top panel on mobile), results in a light panel with a "Posts" heading, new helper text and placeholder, post number in a white square, post body as one paragraph, "Data from JSONPlaceholder" footer; checked with the Playwright MCP | PR #11 |
+| 2026-12-21 | - | Refactor: `/posts` page split into `SearchPanel`, `ResultsPanel`, `SlowNotice`, `LoadError` and `EmptyState`; data logic moved to `hooks/usePosts.ts`; fetcher to `lib/fetcher.ts`; `userId` rule shared by the page and the API in `lib/userId.ts`. Same HTML in 11 states (compared before and after with Playwright) | - |
 
 ---
 
@@ -324,7 +349,7 @@ Paste this block at the start of a prompt about this project:
 
 > Project: Next.js 16 (App Router) + React 19 + TypeScript + Tailwind 4 + SWR 2.5, deployed on Vercel. Technical challenge for an entry-level role.
 > Goal: list posts from JSONPlaceholder (`/posts`, 100 posts, userId 1–10) and filter them by `userId`; target users have bad or unstable connections.
-> Architecture: browser page `app/posts/page.tsx` (client component, SWR with `revalidateOnReconnect`, `shouldRetryOnError`, `errorRetryCount: 5`, `errorRetryInterval: 3000`, `keepPreviousData`, and a custom `onErrorRetry` that skips 4xx and otherwise calls SWR's default) → own Route Handler `app/api/posts/route.ts` (validates `userId`: empty = all posts, invalid = 400, upstream failure = 502) → JSONPlaceholder. Search: `userId` input debounced 500 ms with `hooks/useDebounce.ts`, validated in the client (invalid = `null` SWR key, no request), SWR key `/api/posts` or `/api/posts?userId=N`; the fetcher throws a `FetchError` with the HTTP status. Slow connection: `loadingTimeout: 3000` + `onLoadingSlow` store the slow request's key; `onSuccess`/`onError` clear it; the amber notice shows only when that key equals the current key and there is no error. Shared type in `types/post.ts`; presentational `components/PostCard.tsx`.
+> Architecture: browser page `app/posts/page.tsx` (client component that composes `components/posts/SearchPanel` and `ResultsPanel`; data logic in `hooks/usePosts.ts`, fetcher in `lib/fetcher.ts`, shared `userId` rule in `lib/userId.ts`; SWR with `revalidateOnReconnect`, `shouldRetryOnError`, `errorRetryCount: 5`, `errorRetryInterval: 3000`, `keepPreviousData`, and a custom `onErrorRetry` that skips 4xx and otherwise calls SWR's default) → own Route Handler `app/api/posts/route.ts` (validates `userId`: empty = all posts, invalid = 400, upstream failure = 502) → JSONPlaceholder. Search: `userId` input debounced 500 ms with `hooks/useDebounce.ts`, validated in the client (invalid = `null` SWR key, no request), SWR key `/api/posts` or `/api/posts?userId=N`; the fetcher throws a `FetchError` with the HTTP status. Slow connection: `loadingTimeout: 3000` + `onLoadingSlow` store the slow request's key; `onSuccess`/`onError` clear it; the amber notice shows only when that key equals the current key and there is no error. Shared type in `types/post.ts`; presentational `components/PostCard.tsx`.
 > Constraints: keep it simple, no over-engineering, no extra features; code and comments in English; Cache Components disabled; one branch + pull request per step.
 > UI: Tailwind 4 color tokens in `app/globals.css` (`navy` text, `teal` accent and only on white as text, `sky` decorative only, `beige` background, white surfaces; amber/red for status), all text WCAG AA, Geist font for the body and Newsreader (`font-display`) for the title only, light theme only; `components/PostCardSkeleton.tsx` for the first load; `components/BackToTop.tsx`; subtle motion only behind `motion-safe` (hover lift, press, 200 ms fade-in replayed per search via `key={shownKey}`).
 > Current status: all 5 steps done; `assumptions.md` and `README.md` written; UI polished. No pending work.

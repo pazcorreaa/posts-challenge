@@ -49,13 +49,25 @@ npx tsc --noEmit
 ```
 app/
   api/posts/route.ts   # GET /api/posts?userId=N: validates input, calls JSONPlaceholder
-  posts/page.tsx       # /posts page: search, SWR fetching and UI states
+  posts/page.tsx       # /posts page: search state and layout
   page.tsx             # redirects / to /posts
-components/BackToTop.tsx  # floating "Back to top" button
-components/PostCard.tsx  # card for one post
-components/PostCardSkeleton.tsx  # loading placeholder with the card's shape
-hooks/useDebounce.ts     # generic debounce hook
-types/post.ts            # Post type shared by the API and the UI
+components/
+  posts/               # pieces of the /posts page
+    SearchPanel.tsx    # sidebar with the title and the user ID search
+    ResultsPanel.tsx   # heading, summary, skeletons and list of posts
+    SlowNotice.tsx     # "taking longer than usual" notice
+    LoadError.tsx      # error box with "Try again"
+    EmptyState.tsx     # "No posts found" message
+  BackToTop.tsx        # floating "Back to top" button
+  PostCard.tsx         # card for one post
+  PostCardSkeleton.tsx # loading placeholder with the card's shape
+hooks/
+  useDebounce.ts       # generic debounce hook
+  usePosts.ts          # data logic of /posts: debounce, validation, SWR, UI state
+lib/
+  fetcher.ts           # fetcher and FetchError for SWR
+  userId.ts            # user ID validation shared by the page and the API
+types/post.ts          # Post type shared by the API and the UI
 ```
 
 ## How to test slow and offline connections

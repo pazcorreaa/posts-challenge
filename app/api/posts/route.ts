@@ -1,27 +1,23 @@
 import type { NextRequest } from "next/server";
 import type { Post } from "@/types/post";
+import { parseUserId } from "@/lib/userId";
 
 const BASE_URL = "https://jsonplaceholder.typicode.com/posts";
 
 export async function GET(request: NextRequest) {
-  const userIdParam = request.nextUrl.searchParams.get("userId");
+  // Same rule as the page (lib/userId.ts): an empty or missing userId means
+  // "no filter"; otherwise only positive whole numbers are accepted.
+  const parsed = parseUserId(request.nextUrl.searchParams.get("userId"));
 
-  let url = BASE_URL;
-
-  // An empty or missing userId means "no filter": return all posts.
-  if (userIdParam !== null && userIdParam.trim() !== "") {
-    const userId = Number(userIdParam);
-
-    // Only positive integers are valid user ids.
-    if (!Number.isInteger(userId) || userId <= 0) {
-      return Response.json(
-        { error: "userId must be a positive integer" },
-        { status: 400 }
-      );
-    }
-
-    url = `${BASE_URL}?userId=${userId}`;
+  if (!parsed.valid) {
+    return Response.json(
+      { error: "userId must be a positive integer" },
+      { status: 400 }
+    );
   }
+
+  const url =
+    parsed.userId === null ? BASE_URL : `${BASE_URL}?userId=${parsed.userId}`;
 
   try {
     const res = await fetch(url);
