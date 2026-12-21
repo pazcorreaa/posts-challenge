@@ -28,7 +28,7 @@ A Next.js app that lists posts and filters them by user, built to work well on s
 
 ## Run locally
 
-Requires Node.js 20.9 or later.
+Requires Node.js 22 (`engines` in `package.json` is `22.x`, so Vercel uses the same major version).
 
 ```bash
 npm install
@@ -43,6 +43,16 @@ Other checks:
 npm run lint
 npx tsc --noEmit
 ```
+
+## Configuration
+
+The app works without any configuration. One optional environment variable is read by the server only (no `NEXT_PUBLIC_` prefix, so it never reaches the browser):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `POSTS_API_URL` | `https://jsonplaceholder.typicode.com/posts` | Base URL of the posts API called by `/api/posts` |
+
+To change it locally, copy `.env.example` to `.env.local` and edit the value; on Vercel, set it in the project's environment variables. `.env.example` is committed as documentation; real `.env` files are ignored by git.
 
 ## Project structure
 
@@ -68,6 +78,7 @@ lib/
   fetcher.ts           # fetcher and FetchError for SWR
   userId.ts            # user ID validation shared by the page and the API
 types/post.ts          # Post type shared by the API and the UI
+.env.example           # documents the POSTS_API_URL environment variable
 ```
 
 ## How to test slow and offline connections
