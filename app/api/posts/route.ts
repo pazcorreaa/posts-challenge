@@ -2,9 +2,19 @@ import type { NextRequest } from "next/server";
 import type { Post } from "@/types/post";
 import { parseUserId } from "@/lib/userId";
 
-const BASE_URL = "https://jsonplaceholder.typicode.com/posts";
+// Used when POSTS_API_URL is not set (see .env.example).
+const DEFAULT_POSTS_API_URL = "https://jsonplaceholder.typicode.com/posts";
+
+// Abort the call to the external API after 8 s. Longer than the 3 s slow
+// notice in the page (so users see that notice first), and shorter than the
+// serverless function time limit (so we answer with our own 504 instead of
+// being cut off). An estimate, not measured on real users.
+const UPSTREAM_TIMEOUT_MS = 8000;
 
 export async function GET(request: NextRequest) {
+  // Server-only config (no NEXT_PUBLIC_ prefix), read on every request.
+  const baseUrl = process.env.POSTS_API_URL || DEFAULT_POSTS_API_URL;
+
   // Same rule as the page (lib/userId.ts): an empty or missing userId means
   // "no filter"; otherwise only positive whole numbers are accepted.
   const parsed = parseUserId(request.nextUrl.searchParams.get("userId"));
@@ -17,13 +27,16 @@ export async function GET(request: NextRequest) {
   }
 
   const url =
-    parsed.userId === null ? BASE_URL : `${BASE_URL}?userId=${parsed.userId}`;
+    parsed.userId === null ? baseUrl : `${baseUrl}?userId=${parsed.userId}`;
 
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
 
-    // 502: the upstream service (JSONPlaceholder) answered with an error.
+    // 502: the upstream service answered with an error.
     if (!res.ok) {
+      console.error(`[api/posts] Upstream error: status ${res.status} for ${url}`);
       return Response.json(
         { error: "Failed to fetch posts from the external service" },
         { status: 502 }
@@ -32,8 +45,20 @@ export async function GET(request: NextRequest) {
 
     const posts: Post[] = await res.json();
     return Response.json(posts);
-  } catch {
-    // 502: the upstream service could not be reached (network error, timeout).
+  } catch (error) {
+    // 504: the upstream service did not answer in time (AbortSignal.timeout).
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      console.error(
+        `[api/posts] Upstream timeout after ${UPSTREAM_TIMEOUT_MS} ms for ${url}`
+      );
+      return Response.json(
+        { error: "The external service took too long to respond" },
+        { status: 504 }
+      );
+    }
+
+    // 502: the upstream service could not be reached (network error).
+    console.error(`[api/posts] Upstream network error for ${url}`);
     return Response.json(
       { error: "The external service is unreachable" },
       { status: 502 }
