@@ -41,6 +41,7 @@ A web app that lists posts from a public API and lets users filter them by `user
 | Tailwind CSS | 4.3.3 | Suggested by the challenge for the card UI; fast to style without extra CSS files |
 | SWR | 2.5.1 | Required by the challenge. Data fetching with cache, revalidation and retries |
 | ESLint | 10 | Default Next.js linting |
+| Vitest | 5.1.2 | Unit tests for the validation, the fetcher and the API route (decision 23). Needed `@types/node` 22, which also matches `engines.node` |
 | Vercel | - | Required by the challenge. Hosting with automatic deploys |
 
 `create-next-app` options chosen: TypeScript, ESLint, Tailwind, App Router, no `src/` directory, **Cache Components disabled**, default import alias `@/*`.
@@ -82,7 +83,8 @@ posts-challenge/
 ├── app/
 │   ├── api/
 │   │   └── posts/
-│   │       └── route.ts      # Own API: validates userId, proxies JSONPlaceholder
+│   │       ├── route.ts      # Own API: validates userId, proxies JSONPlaceholder
+│   │       └── route.test.ts # Tests for the route (mocked fetch)
 │   ├── posts/
 │   │   └── page.tsx          # /posts page: search state and layout; composes the panels
 │   ├── layout.tsx            # Root layout: fonts and page metadata (title, description)
@@ -103,12 +105,15 @@ posts-challenge/
 │   └── usePosts.ts           # Data logic of /posts: debounce, validation, SWR, derived UI state
 ├── lib/
 │   ├── fetcher.ts            # SWR fetcher, FetchError and isClientError
-│   └── userId.ts             # parseUserId: the userId rule shared by the page and the API
+│   ├── fetcher.test.ts       # Tests for isClientError and fetcher
+│   ├── userId.ts             # parseUserId: the userId rule shared by the page and the API
+│   └── userId.test.ts        # Tests for parseUserId
 ├── types/
 │   └── post.ts               # Post type shared by the API and the UI
 ├── .env.example              # Documents POSTS_API_URL (committed; real .env files are ignored)
 ├── assumptions.md            # Assumptions required by the challenge
 ├── DEVELOPMENT_LOG.md        # This file
+├── vitest.config.mts         # Vitest config: "@/" alias and Node environment
 └── package.json
 ```
 
@@ -131,12 +136,14 @@ The shape of a post, as returned by JSONPlaceholder: `userId`, `id`, `title`, `b
 | `userId` that exists in no post (e.g. `11`) | Calls the API normally | 200 with `[]` (not an error; the UI shows an empty state) |
 | Invalid `userId` (`abc`, `0`, `-1`, `1.5`, `3.0`, `1e1`, `+3`) | Rejected before calling JSONPlaceholder | 400 `{ "error": "userId must be a positive integer" }` |
 | JSONPlaceholder responds with an error | Logs the URL and status | 502 `{ "error": "Failed to fetch posts from the external service" }` |
+| JSONPlaceholder answers 200 with a body that is not valid JSON (e.g. an HTML error page) | `res.json()` throws a `SyntaxError`; logs the URL and "invalid JSON" | 502 `{ "error": "Failed to fetch posts from the external service" }` |
+| JSONPlaceholder answers valid JSON that is not an array | `Array.isArray` check; logs the URL and "unexpected response shape" | 502 `{ "error": "Failed to fetch posts from the external service" }` |
 | JSONPlaceholder does not answer within 8 s | `AbortSignal.timeout` aborts the call; logs the URL and "timeout" | 504 `{ "error": "The external service took too long to respond" }` |
 | JSONPlaceholder unreachable (network error) | Caught by `try/catch`; logs the URL and "network error" | 502 `{ "error": "The external service is unreachable" }` |
 
 - **Config:** the base URL is `process.env.POSTS_API_URL`, falling back to `https://jsonplaceholder.typicode.com/posts` when it is not set (`||`, so an empty value also falls back). It has no `NEXT_PUBLIC_` prefix, so it stays on the server. The handler reads `searchParams`, so it runs on every request and reads the variable at runtime, not at build time. Documented in `.env.example`.
 - **Timeout:** `fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) })` with `UPSTREAM_TIMEOUT_MS = 8000`. When it fires, `fetch` rejects with a `DOMException` named `TimeoutError`, which the `catch` turns into a `504`; any other error is a network failure (`502`). 8 s: longer than the 3 s slow notice, so users see that first; shorter than the serverless function limit, so the route answers with its own error instead of being cut off. An estimate, not measured.
-- **Logs:** each failure writes one `console.error` line prefixed with `[api/posts]`, with the URL and the status or the failure type, e.g. `[api/posts] Upstream timeout after 8000 ms for https://…/posts?userId=3`. On Vercel these show up in the function logs. No request data beyond the URL is logged, so `POSTS_API_URL` must not contain credentials.
+- **Logs:** each failure writes one `console.error` line prefixed with `[api/posts]`, with the URL and the status or the failure type (invalid JSON, unexpected response shape, timeout or network error), e.g. `[api/posts] Upstream timeout after 8000 ms for https://…/posts?userId=3`. Before the tests, an invalid JSON body fell into the generic `catch` and was logged as a "network error" with the "unreachable" message, and a non-array body was passed on with a 200 (the page then showed nothing); both now return 502 with "Failed to fetch posts from the external service", so the client still retries. On Vercel these show up in the function logs. No request data beyond the URL is logged, so `POSTS_API_URL` must not contain credentials.
 - **Client side:** `isClientError` only matches 4xx, so `504` and `502` are retried by SWR with backoff, and the error box says "We'll keep retrying automatically". Checked in the browser: a `504` was retried, a `400` was sent only once.
 - Validation uses `parseUserId` from `lib/userId.ts`, the same function as the page (see decision 21). The value is trimmed and must be digits only and above 0; `Number(...)` normalizes it (`03` → `3`).
 - **Why 502 and 504:** 502 means "the upstream service failed" and 504 "the upstream service did not answer in time"; both are accurate and distinguish these cases from bugs in our own code (500). Returning an error status matters: it makes SWR detect the failure and retry.
@@ -283,6 +290,7 @@ The rest of this section describes the behavior, which did not change with the s
 | 20 | Sticky search sidebar and shorter helper text | On wide screens the search moves to a sky-blue sidebar that stays visible while scrolling, so the user can start a new search from anywhere in the list, and the results get their own light panel; this separates "what I'm looking for" from "what I found". The look takes ideas from a design reference (soft sidebar, large rounded corners, small uppercase section labels, a number in a white square) without copying it. On phones and tablets the sidebar becomes a top panel, because a sticky panel would take too much of a small screen. All text on sky is navy (teal would be 3.1:1). The helper text became "User IDs go from 1 to 10." with the placeholder "e.g. 3": it tells the user the valid range directly, and "leave empty to see all posts" was dropped because an empty box already shows all posts. The range comes from the known JSONPlaceholder data (see `assumptions.md`) | The range is fixed in the text and would need updating if the data changed; on desktop the sidebar uses width that the cards could otherwise use |
 | 21 | Split the `/posts` page into a data hook and small components; one shared `userId` rule | `page.tsx` had grown to 318 lines mixing data logic and markup. The data logic (debounce, validation, SWR options, `slowKey`, `hasCurrentData`, `shownKey`) moved to a custom hook, `hooks/usePosts.ts`, instead of staying in the page: it is one connected piece (the slow notice, the "Updating…" state and the fade-in all depend on the same SWR key), and in a hook it can be read on its own while the page only shows the layout. The markup moved to `components/posts/` (`SearchPanel`, `ResultsPanel`, `SlowNotice`, `LoadError`, `EmptyState`), each with typed props and no context, because the data flows only one level down. The fetcher and `FetchError` moved to `lib/fetcher.ts`. The `userId` rule was written twice in two different ways (a regex in the page, `Number.isInteger` in the API), so the API accepted `3.0`, `1e1` and `+3` while the page rejected them; `parseUserId` in `lib/userId.ts` is now used by both, with the stricter rule (digits only, above 0). Checked by comparing the page HTML in 11 states before and after: identical | More files to open to follow one feature; `ResultsPanel` takes ten props. The API now answers 400 (same body) to `3.0`, `1e1` and `+3`, which it used to accept |
 | 22 | Twelve-Factor App improvements where they apply | The app is small, so only the factors that fix a real gap were applied. **III Config:** the posts API URL moved from a constant to the server-only variable `POSTS_API_URL` (with JSONPlaceholder as default, so the app still runs with no setup), documented in a committed `.env.example` while real `.env` files stay ignored. **IV Backing services:** the external API is now an attached resource that can be swapped (e.g. a mock) by changing that variable, without code changes. **IX Disposability:** an 8 s `AbortSignal.timeout` on the upstream call, answered with `504`, so a hung upstream does not hold the function until the platform kills it. **X Dev/prod parity:** `engines.node` is `22.x`, so local and Vercel use the same Node major. **XI Logs:** upstream failures are written with `console.error` to stdout/stderr (URL plus status or failure type) and the platform collects them. Already met: **I Codebase** (one repo, many deploys), **II Dependencies** (`package.json` + lockfile), **V Build, release, run** and **VI Processes** (Vercel builds and runs stateless functions; state lives in the browser), **VII Port binding** (`next dev`/`next start`). Not applicable: **VIII Concurrency** (scaling is handled by Vercel) and **XII Admin processes** (no database or one-off tasks) | More configuration to know about (but optional); logs include the request URL, so the variable must not contain credentials; the timeout value is a guess |
+| 23 | Unit tests with Vitest for the logic that has no UI | Tests cover what can break silently and is cheap to test in Node: `parseUserId` (13 inputs, including `03`, spaces and `1e2`), `isClientError` and `fetcher` (with `vi.spyOn(globalThis, "fetch")`), and the API route called with a real `NextRequest` and a mocked `fetch` (status codes 200/400/502/504, the URL it calls, `POSTS_API_URL` via `vi.stubEnv`, the `console.error` logs). Only Vitest was added: no React Testing Library, jsdom or coverage tools, so the components and the page (SWR states, debounce, slow notice, accessibility) stay covered by the manual and Playwright checks. Vitest 5 needs `@types/node` 22+, so it was bumped from the template's `^20`; this also matches `engines.node` 22.x. The config is `vitest.config.mts` (not `.ts`) because `package.json` has no `"type": "module"` and Vite warned about ESM syntax in a CommonJS file. Tests live next to the code (`*.test.ts`). There is no CI yet, so the tests run locally | UI regressions are not caught automatically; a GitHub Actions workflow would be needed to run the tests on every pull request |
 
 ---
 
@@ -293,6 +301,7 @@ npm install
 npm run dev          # http://localhost:3000/posts
 npm run lint
 npx tsc --noEmit     # type check
+npm test             # Vitest unit tests (vitest run), no real network
 ```
 
 API checks (browser or `curl`):
@@ -337,7 +346,8 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 | 2026-12-21 | - | Interactions: "Back to top" button, hover/press/focus states on cards, buttons and input, results fade-in per search, Newsreader title with an eyebrow; all behind `motion-safe` and checked with Playwright | PR #10 |
 | 2026-12-21 | - | Layout: sticky sky-blue search sidebar on desktop (top panel on mobile), results in a light panel with a "Posts" heading, new helper text and placeholder, post number in a white square, post body as one paragraph, "Data from JSONPlaceholder" footer; checked with the Playwright MCP | PR #11 |
 | 2026-12-21 | - | Refactor: `/posts` page split into `SearchPanel`, `ResultsPanel`, `SlowNotice`, `LoadError` and `EmptyState`; data logic moved to `hooks/usePosts.ts`; fetcher to `lib/fetcher.ts`; `userId` rule shared by the page and the API in `lib/userId.ts`. Same HTML in 11 states (compared before and after with Playwright) | PR #12 |
-| 2026-12-21 | - | Twelve-Factor: `POSTS_API_URL` server-only variable with `.env.example`, 8 s upstream timeout returning 504, `console.error` logs for upstream failures, `engines.node` 22.x. Tested with an unreachable URL (502), an upstream answering 500 (502) and one that never answers (504 after 8 s) | - |
+| 2026-12-21 | - | Twelve-Factor: `POSTS_API_URL` server-only variable with `.env.example`, 8 s upstream timeout returning 504, `console.error` logs for upstream failures, `engines.node` 22.x. Tested with an unreachable URL (502), an upstream answering 500 (502) and one that never answers (504 after 8 s) | PR #13 |
+| 2026-12-21 | - | Tests: Vitest with 36 unit tests for `parseUserId`, `isClientError`/`fetcher` and the `/api/posts` route (mocked `fetch`); `npm test` script; `@types/node` bumped to 22. Fixes found by the tests: invalid JSON from upstream and a non-array JSON body now return 502 "Failed to fetch posts from the external service" and are logged as such (before: "network error" / passed on with 200) | - |
 
 ---
 

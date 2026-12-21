@@ -48,11 +48,16 @@ This document lists the assumptions I made and the decisions I took where the ch
 - **Accessibility.** The search input has a visible label and helper text, invalid input is marked with `aria-invalid` and announced, and the status messages ("Updating…", the results summary and the slow-connection notice) are in live regions so screen readers announce them. "Clear" returns focus to the input.
 - The design is simple and responsive, focused on readability: on wide screens the search sits in a sky-blue sidebar next to the results; on phones and tablets it sits on top of them.
 
+## Tests
+
+- **Automated (Vitest, `npm test`):** the `userId` rule (`parseUserId`), the fetcher and its retry rule (`isClientError`), and the API route with a mocked `fetch`: status codes 200/400/502/504 (including invalid upstream responses), the URL it calls, `POSTS_API_URL` and the error logs.
+- **Not automated:** the React components and the page (SWR states, debounce, slow notice, accessibility); they need a browser or a DOM library. They were checked manually and with Playwright, including slow, offline and blocked-request scenarios in Chrome DevTools.
+
 ## Out of scope
 
 I intentionally left out:
 
 - **Persisting the cache** (e.g. `localStorage` or a service worker) so posts are available after reloading while offline.
 - **Pagination or virtualization**, since there are only 100 posts.
-- **Automated tests.** Everything was checked manually, including slow, offline and blocked-request scenarios in Chrome DevTools.
+- **A CI workflow** (e.g. GitHub Actions) to run lint, type check and tests on every pull request.
 - **Showing author names** (would need JSONPlaceholder's `/users` endpoint), authentication, and internationalization.
