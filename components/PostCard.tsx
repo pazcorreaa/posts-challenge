@@ -13,16 +13,22 @@ export default function PostCard({ post }: PostCardProps) {
         <span className="rounded-full bg-sky px-2.5 py-0.5 font-medium text-navy">
           User {post.userId}
         </span>
-        <span className="text-teal tabular-nums">Post {post.id}</span>
+        {/* Post number in a small white square; screen readers hear "Post 21" */}
+        <span className="grid h-9 min-w-9 place-items-center rounded-lg border border-navy bg-white px-1.5 font-semibold text-navy tabular-nums">
+          <span className="sr-only">Post </span>
+          {post.id}
+        </span>
       </div>
 
-      {/* The API text is lowercase, so we capitalize the first letter with CSS */}
-      <h2 className="mb-2 text-lg font-semibold leading-snug text-navy text-pretty first-letter:uppercase">
+      {/* h3: the results panel heading "Posts" is the h2.
+          The API text is lowercase, so we capitalize the first letter with CSS */}
+      <h3 className="mb-2 text-lg font-semibold leading-snug text-navy text-pretty first-letter:uppercase">
         {post.title}
-      </h2>
+      </h3>
 
-      <p className="whitespace-pre-line text-[15px] leading-relaxed text-navy first-letter:uppercase">
-        {post.body}
+      {/* The API breaks the body into short lines; we show it as one flowing paragraph */}
+      <p className="text-[15px] leading-relaxed text-navy first-letter:uppercase">
+        {post.body.replace(/\n/g, " ")}
       </p>
     </article>
   );
