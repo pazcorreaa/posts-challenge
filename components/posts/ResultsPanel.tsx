@@ -1,6 +1,6 @@
 import type { Post } from "@/types/post";
-import PostCard from "@/components/PostCard";
-import PostCardSkeleton from "@/components/PostCardSkeleton";
+import PostCard from "@/components/posts/PostCard";
+import PostCardSkeleton from "@/components/posts/PostCardSkeleton";
 import { isClientError } from "@/lib/fetcher";
 import SlowNotice from "@/components/posts/SlowNotice";
 import LoadError from "@/components/posts/LoadError";
@@ -13,10 +13,10 @@ type ResultsPanelProps = {
   // Posts of the current search only (undefined while it has none yet).
   currentPosts: Post[] | undefined;
   // Posts to list: the current search's, or the previous ones while updating.
-  posts: Post[] | undefined;
+  visiblePosts: Post[] | undefined;
   isLoading: boolean;
   isUpdating: boolean;
-  error: unknown;
+  error: Error | undefined;
   showSlowNotice: boolean;
   // Key of the search on screen; remounting on change replays the fade-in.
   shownKey: string | null;
@@ -29,7 +29,7 @@ export default function ResultsPanel({
   isValid,
   userId,
   currentPosts,
-  posts,
+  visiblePosts,
   isLoading,
   isUpdating,
   error,
@@ -72,7 +72,7 @@ export default function ResultsPanel({
             )}
           </div>
 
-          {isLoading && !posts && !error && (
+          {isLoading && !visiblePosts && !error && (
             <div className="grid gap-3 sm:gap-4">
               <p className="sr-only">Loading posts</p>
               <PostCardSkeleton />
@@ -81,15 +81,15 @@ export default function ResultsPanel({
             </div>
           )}
 
-          {Boolean(error) && !currentPosts && (
-            <LoadError isClientError={isClientError(error)} onRetry={onRetry} />
+          {error && !currentPosts && (
+            <LoadError isRejected={isClientError(error)} onRetry={onRetry} />
           )}
 
           {currentPosts && currentPosts.length === 0 && (
             <EmptyState key={shownKey} userId={userId} />
           )}
 
-          {posts && posts.length > 0 && (
+          {visiblePosts && visiblePosts.length > 0 && (
             // No dimming while updating: lowering the opacity would drop the text below 4.5:1.
             // The "Updating…" line and aria-busy signal that the results are outdated.
             // key={shownKey}: a new search's results remount the list, replaying the fade-in.
@@ -98,7 +98,7 @@ export default function ResultsPanel({
               aria-busy={isUpdating}
               className="grid gap-3 motion-safe:animate-fade-in sm:gap-4"
             >
-              {posts.map((post) => (
+              {visiblePosts.map((post) => (
                 <PostCard key={post.id} post={post} />
               ))}
             </div>
