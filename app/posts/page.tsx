@@ -5,6 +5,7 @@ import useSWR, { SWRConfig, useSWRConfig } from "swr";
 import type { Post } from "@/types/post";
 import PostCard from "@/components/PostCard";
 import PostCardSkeleton from "@/components/PostCardSkeleton";
+import BackToTop from "@/components/BackToTop";
 import { useDebounce } from "@/hooks/useDebounce";
 
 const SEARCH_DEBOUNCE_MS = 500;
@@ -113,19 +114,31 @@ export default function PostsPage() {
   // Only for the current request, and never next to the error box.
   const showSlowNotice = key !== null && slowKey === key && !error;
 
+  // Key of the search whose results are on screen. It changes only when a new
+  // search's own results arrive (not while "Updating…" shows the old ones), and
+  // is used as a React key so the fade-in replays once per search, not per render.
+  const [shownKey, setShownKey] = useState<string | null>(null);
+  if (hasCurrentData && key !== shownKey) {
+    setShownKey(key);
+  }
+
   function clearSearch() {
     setSearch("");
     inputRef.current?.focus();
   }
 
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 pb-16 pt-10 sm:px-6 sm:pt-14">
+    // pb-28: room below the last card so the Back to top button never hides it.
+    <main className="mx-auto w-full max-w-2xl px-4 pb-28 pt-10 sm:px-6 sm:pt-14">
       <header className="mb-8">
-        <h1 className="text-3xl font-semibold tracking-tight text-navy sm:text-4xl">
+        {/* Text on the beige background is navy: teal is below 4.5:1 there */}
+        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-navy">
+          A traveler-friendly reader
+        </p>
+        <h1 className="font-display text-5xl font-semibold leading-none tracking-tight text-navy sm:text-6xl">
           Posts
         </h1>
-        {/* Text on the beige background is navy: teal is below 4.5:1 there */}
-        <p className="mt-2 text-base text-navy">
+        <p className="mt-3 text-base text-navy">
           Browse posts by user, even on a slow connection.
         </p>
       </header>
@@ -145,13 +158,13 @@ export default function PostsPage() {
             onChange={(e) => setSearch(e.target.value)}
             aria-invalid={!isValid}
             aria-describedby={isValid ? "user-id-help" : "user-id-help user-id-error"}
-            className="h-11 min-w-0 flex-1 rounded-lg border border-teal bg-white px-3.5 text-base text-navy tabular-nums outline-none transition-colors focus-visible:border-teal focus-visible:ring-2 focus-visible:ring-teal aria-invalid:border-red-700 aria-invalid:focus-visible:ring-red-700 sm:max-w-64"
+            className="h-11 min-w-0 flex-1 rounded-lg border border-teal bg-white px-3.5 text-base text-navy tabular-nums outline-none transition-[border-color,box-shadow] duration-150 ease-out hover:border-navy focus-visible:border-teal focus-visible:ring-2 focus-visible:ring-teal aria-invalid:border-red-700 aria-invalid:focus-visible:ring-red-700 sm:max-w-64"
           />
           <button
             type="button"
             onClick={clearSearch}
             disabled={search === ""}
-            className="h-11 shrink-0 rounded-lg border border-sky bg-white px-4 text-sm font-medium text-navy transition-colors hover:bg-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal disabled:cursor-not-allowed disabled:text-navy/60 disabled:hover:bg-white"
+            className="h-11 shrink-0 rounded-lg border border-sky bg-white px-4 text-sm font-medium text-navy transition duration-150 ease-out hover:border-teal hover:bg-sky motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal disabled:cursor-not-allowed disabled:text-navy/60 disabled:hover:border-sky disabled:hover:bg-white disabled:active:scale-100"
           >
             Clear
           </button>
@@ -221,7 +234,7 @@ export default function PostsPage() {
               <button
                 type="button"
                 onClick={() => mutate()}
-                className="mt-3 h-10 rounded-lg bg-teal px-4 font-medium text-white transition-colors hover:bg-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
+                className="mt-3 h-10 rounded-lg bg-teal px-4 font-medium text-white transition duration-150 ease-out hover:bg-navy motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
               >
                 Try again
               </button>
@@ -229,7 +242,10 @@ export default function PostsPage() {
           )}
 
           {hasCurrentData && data && data.length === 0 && (
-            <div className="rounded-xl border border-dashed border-sky bg-white px-5 py-10 text-center">
+            <div
+              key={shownKey}
+              className="rounded-xl border border-dashed border-sky bg-white px-5 py-10 text-center motion-safe:animate-fade-in"
+            >
               <p className="font-medium text-navy">
                 {userId !== null
                   ? `No posts found for user ${userId}.`
@@ -244,7 +260,12 @@ export default function PostsPage() {
           {posts && posts.length > 0 && (
             // No dimming while updating: lowering the opacity would drop the text below 4.5:1.
             // The "Updating…" line and aria-busy signal that the results are outdated.
-            <div aria-busy={isUpdating} className="grid gap-3 sm:gap-4">
+            // key={shownKey}: a new search's results remount the list, replaying the fade-in.
+            <div
+              key={shownKey}
+              aria-busy={isUpdating}
+              className="grid gap-3 motion-safe:animate-fade-in sm:gap-4"
+            >
               {posts.map((post) => (
                 <PostCard key={post.id} post={post} />
               ))}
@@ -252,6 +273,8 @@ export default function PostsPage() {
           )}
         </>
       )}
+
+      <BackToTop focusId="user-id" />
     </main>
   );
 }

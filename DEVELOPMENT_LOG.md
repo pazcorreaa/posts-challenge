@@ -88,6 +88,7 @@ posts-challenge/
 │   ├── page.tsx              # Home page: redirects to /posts
 │   └── globals.css
 ├── components/
+│   ├── BackToTop.tsx         # Floating "Back to top" button (scrolls up, focuses the search)
 │   ├── PostCard.tsx          # Presentational card for one post
 │   └── PostCardSkeleton.tsx  # Loading placeholder with the same shape as PostCard
 ├── hooks/
@@ -131,7 +132,17 @@ Purely presentational: receives a `post` and renders it. It does no fetching and
 - Uses `<article>` (semantic HTML for a self-contained item).
 - Shows a "User N" badge (the field users filter by; navy text on a sky-blue background), "Post N" in teal, the title and the body in navy.
 - `first-letter:uppercase` capitalizes the lowercase API text without changing the data; `whitespace-pre-line` keeps the line breaks in `body`.
-- Bordered card with no shadow or hover effect: the cards are not clickable, so they should not look interactive.
+- Hover: the border gets stronger (`teal/50`), a soft navy-tinted shadow appears and, with `motion-safe`, the card lifts 2 px. 200 ms transition. The cards are still not clickable, so there is no pointer cursor.
+
+### `components/BackToTop.tsx`
+
+Client component with a floating round button (bottom right, 44 px, teal with a white arrow icon, `aria-label="Back to top"`).
+
+- A passive `scroll` listener shows it once the page is scrolled more than one screen (`window.scrollY > window.innerHeight`) and hides it near the top.
+- While hidden it uses `invisible` (`visibility: hidden`), which also removes it from the tab order and the accessibility tree, plus `opacity-0`; it fades in and out in 200 ms.
+- On click: `window.scrollTo({ top: 0 })` with `behavior: "smooth"`, or `"auto"` (instant) when `prefers-reduced-motion: reduce` matches. Then it focuses the search input (`focusId="user-id"`) with `preventScroll: true`, so focusing does not interrupt the smooth scroll and the user can type right away.
+- Hover goes to navy; `motion-safe:active:scale-95` gives a small press effect; visible `focus-visible` outline in teal.
+- Respects the iPhone safe area (`bottom: max(1rem, env(safe-area-inset-bottom))`). The page has extra bottom padding (`pb-28`) so the button never hides the last card.
 
 ### `components/PostCardSkeleton.tsx`
 
@@ -155,6 +166,8 @@ Placeholder shown three times during the first load, with the same border, paddi
 - Amber (slow-connection notice) and red (errors) stay as Tailwind status colors, on white banners with a colored left border.
 - Each token has its contrast ratios noted in a comment, so the limits are visible where the colors are defined.
 - `body` uses the Geist font configured in `app/layout.tsx` (the template forced Arial, so Geist was loaded but not used).
+- `--font-display` maps to Newsreader, loaded in `app/layout.tsx` with `next/font/google` (with its `opsz` optical-size axis). It is used only by the page title (`font-display`).
+- `--animate-fade-in` (200 ms, `ease-out`, opacity 0 → 1 and a 4 px upward move) with its `@keyframes`. Always used as `motion-safe:animate-fade-in`, so it does not run with reduced motion.
 - Light theme only (see decision 17).
 
 ### `hooks/useDebounce.ts`
@@ -196,6 +209,9 @@ Client component (`"use client"`), because SWR runs in the browser.
   - SWR only calls `onLoadingSlow` when the key has **no cached data**, so it covers the first load and new searches (also while "Updating…" shows the previous results), not background refreshes of data already on screen.
   - While SWR retries after an error, the error persists, so the red error box shows and the notice stays hidden.
   - Amber, non-blocking banner above the results, inside a `role="status"` / `aria-live="polite"` region that is always rendered, so screen readers announce it when it appears.
+- **Header:** a small uppercase eyebrow in Geist ("A traveler-friendly reader", written in sentence case and shown in capitals with CSS `uppercase` so screen readers do not spell it out; `tracking-[0.14em]`) above the title "Posts" in Newsreader (`font-display`, `text-5xl`, `sm:text-6xl`). Both navy on beige (9.2:1).
+- **Interaction states:** "Clear" and "Try again" use 150 ms transitions for colors, a `motion-safe:active:scale-[0.97]` press effect and a teal `focus-visible` outline. The input darkens its border on hover and shows a solid teal ring on focus.
+- **Results fade-in:** `shownKey` is the key of the search whose results are on screen. It is updated during render only when the current search has its own data (`hasCurrentData`), so it does not change while "Updating…" shows the previous results. The results list and the empty state use `key={shownKey}`: a new search remounts them and the `motion-safe:animate-fade-in` animation plays once; other re-renders keep the same element and do not replay it.
 - **UI states:**
   - First load: three `PostCardSkeleton`s plus an sr-only "Loading posts" text.
   - Any request with no data on screen yet that takes over 3 s: amber "This is taking longer than usual…" banner.
@@ -230,6 +246,7 @@ Client component (`"use client"`), because SWR runs in the browser.
 | 16 | Slow-connection notice after 3 s, as an amber banner | The API normally answers in well under 1 s, so 3 s signals a real problem; shorter would flash on ordinary hiccups, longer would leave users wondering if the app is broken. Amber, not red, because nothing failed: the request is still running | On very slow networks the notice appears often; the threshold is a guess, not measured on real users |
 | 17 | Remove the template's dark mode; light theme only | The `create-next-app` dark mode only darkened the page background while the page kept dark text, so it was broken (dark text on a near-black background). A proper dark theme is extra work beyond the challenge | Users with a system dark theme see a light page |
 | 18 | Five-color palette with WCAG AA contrast for all text | Roles: navy for headings and text, teal as the single accent (primary buttons, focus, input border, secondary text on white), sky blue decorative only, beige page background, white surfaces; amber and red kept as status colors. Teal is exactly 4.5:1 on white, so three exceptions keep every text at AA: (1) navy text on the sky "User N" badge (teal on sky is 3.1:1); (2) navy, not teal, for secondary text on beige (teal is 3.95:1 there); (3) no dimming of the previous results while updating, because lower opacity drops the text below 4.5:1. The teal input border meets the 3:1 rule for controls (3.95:1 on beige). Checked with a Playwright script that measures every visible text in 9 states | Teal has no margin at 4.5:1, so any lighter shade or opacity on teal text would fail; secondary text on beige has less visual hierarchy |
+| 19 | Subtle motion and an editorial serif title | Motion only answers the user or shows what changed: hover and press feedback (150–200 ms), a 200 ms fade-in when a search's results arrive (replayed once per search via `key={shownKey}`, not on every render), and a smooth scroll for "Back to top". Every movement is behind `motion-safe`, and the scroll is instant with reduced motion; nothing delays the content. The title uses Newsreader, an editorial serif designed for screens with an optical-size axis, chosen over Cormorant Garamond (thin hairlines that fade on cheap screens) and Fraunces (very common, more playful). The body stays in Geist. The eyebrow ("A traveler-friendly reader") names who the app is for, without hardcoding data counts that could go out of date. "Back to top" focuses the search so the user can type right away | One more font file to download (only for the title); a floating button can briefly cover the corner of a card while scrolling on mobile |
 
 ---
 
@@ -280,7 +297,8 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 | 2026-12-17 | 5 | Slow-connection notice: `loadingTimeout: 3000` + `onLoadingSlow`, hidden on success/error and when the search changes | PR #6 |
 | 2026-12-17 | - | `assumptions.md` rewritten in English for the evaluators; project `README.md` replaces the default one | PR #7 |
 | 2026-12-20 | - | UI polish: header, design tokens in `globals.css`, Geist font applied, `PostCardSkeleton` loading state, refined cards, input, banners and summary, dimmed results while updating, template dark mode removed | PR #8 |
-| 2026-12-21 | - | New color palette (navy, teal, sky blue, beige, white) as theme tokens; teal input border; white banners; dimming while updating removed; all text checked at WCAG AA | - |
+| 2026-12-21 | - | New color palette (navy, teal, sky blue, beige, white) as theme tokens; teal input border; white banners; dimming while updating removed; all text checked at WCAG AA | PR #9 |
+| 2026-12-21 | - | Interactions: "Back to top" button, hover/press/focus states on cards, buttons and input, results fade-in per search, Newsreader title with an eyebrow; all behind `motion-safe` and checked with Playwright | - |
 
 ---
 
@@ -303,7 +321,7 @@ Paste this block at the start of a prompt about this project:
 > Goal: list posts from JSONPlaceholder (`/posts`, 100 posts, userId 1–10) and filter them by `userId`; target users have bad or unstable connections.
 > Architecture: browser page `app/posts/page.tsx` (client component, SWR with `revalidateOnReconnect`, `shouldRetryOnError`, `errorRetryCount: 5`, `errorRetryInterval: 3000`, `keepPreviousData`, and a custom `onErrorRetry` that skips 4xx and otherwise calls SWR's default) → own Route Handler `app/api/posts/route.ts` (validates `userId`: empty = all posts, invalid = 400, upstream failure = 502) → JSONPlaceholder. Search: `userId` input debounced 500 ms with `hooks/useDebounce.ts`, validated in the client (invalid = `null` SWR key, no request), SWR key `/api/posts` or `/api/posts?userId=N`; the fetcher throws a `FetchError` with the HTTP status. Slow connection: `loadingTimeout: 3000` + `onLoadingSlow` store the slow request's key; `onSuccess`/`onError` clear it; the amber notice shows only when that key equals the current key and there is no error. Shared type in `types/post.ts`; presentational `components/PostCard.tsx`.
 > Constraints: keep it simple, no over-engineering, no extra features; code and comments in English; Cache Components disabled; one branch + pull request per step.
-> UI: Tailwind 4 color tokens in `app/globals.css` (`navy` text, `teal` accent and only on white as text, `sky` decorative only, `beige` background, white surfaces; amber/red for status), all text WCAG AA, Geist font, light theme only; `components/PostCardSkeleton.tsx` for the first load.
+> UI: Tailwind 4 color tokens in `app/globals.css` (`navy` text, `teal` accent and only on white as text, `sky` decorative only, `beige` background, white surfaces; amber/red for status), all text WCAG AA, Geist font for the body and Newsreader (`font-display`) for the title only, light theme only; `components/PostCardSkeleton.tsx` for the first load; `components/BackToTop.tsx`; subtle motion only behind `motion-safe` (hover lift, press, 200 ms fade-in replayed per search via `key={shownKey}`).
 > Current status: all 5 steps done; `assumptions.md` and `README.md` written; UI polished. No pending work.
 
 ---
