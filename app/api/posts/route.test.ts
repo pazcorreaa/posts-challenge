@@ -147,3 +147,42 @@ describe("GET /api/posts", () => {
     });
   });
 });
+
+describe("Cache-Control", () => {
+  const CDN_CACHE = "public, s-maxage=300, stale-while-revalidate=86400";
+
+  it.each([
+    ["no userId", ""],
+    ["userId=3", "?userId=3"],
+    ["a user with no posts (userId=11)", "?userId=11"],
+  ])("200 for %s → cached by the CDN only (s-maxage)", async (_label, query) => {
+    if (query === "?userId=11") fetchSpy.mockResolvedValue(Response.json([]));
+
+    const res = await callGet(query);
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe(CDN_CACHE);
+  });
+
+  // Each case makes the route answer with a different error.
+  it.each<[string, number, string, () => void]>([
+    ["invalid userId", 400, "?userId=abc", () => {}],
+    ["upstream 500", 502, "", () => fetchSpy.mockResolvedValue(new Response("{}", { status: 500 }))],
+    ["invalid JSON", 502, "", () => fetchSpy.mockResolvedValue(new Response("<html></html>"))],
+    ["non-array JSON", 502, "", () => fetchSpy.mockResolvedValue(Response.json({}))],
+    ["network error", 502, "", () => fetchSpy.mockRejectedValue(new TypeError("fetch failed"))],
+    [
+      "timeout",
+      504,
+      "",
+      () => fetchSpy.mockRejectedValue(new DOMException("timeout", "TimeoutError")),
+    ],
+  ])("%s → %i with no-store (never cached)", async (_label, status, query, setup) => {
+    setup();
+
+    const res = await callGet(query);
+
+    expect(res.status).toBe(status);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+});
