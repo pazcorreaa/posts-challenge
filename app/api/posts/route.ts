@@ -43,9 +43,28 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const posts: Post[] = await res.json();
-    return Response.json(posts);
+    const posts: unknown = await res.json();
+
+    // 502: the upstream service answered, but not with a list of posts.
+    if (!Array.isArray(posts)) {
+      console.error(`[api/posts] Upstream returned an unexpected response shape for ${url}`);
+      return Response.json(
+        { error: "Failed to fetch posts from the external service" },
+        { status: 502 }
+      );
+    }
+
+    return Response.json(posts as Post[]);
   } catch (error) {
+    // 502: the upstream service answered, but the body is not valid JSON.
+    if (error instanceof SyntaxError) {
+      console.error(`[api/posts] Upstream returned invalid JSON for ${url}`);
+      return Response.json(
+        { error: "Failed to fetch posts from the external service" },
+        { status: 502 }
+      );
+    }
+
     // 504: the upstream service did not answer in time (AbortSignal.timeout).
     if (error instanceof DOMException && error.name === "TimeoutError") {
       console.error(

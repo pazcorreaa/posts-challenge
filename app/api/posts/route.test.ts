@@ -90,6 +90,34 @@ describe("GET /api/posts", () => {
       expect(errorSpy.mock.calls[0][0]).toContain(`${DEFAULT_URL}?userId=3`);
     });
 
+    it("invalid JSON from upstream → 502 and logs invalid JSON", async () => {
+      fetchSpy.mockResolvedValue(new Response("<html>Bad gateway</html>", { status: 200 }));
+
+      const res = await callGet();
+
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({
+        error: "Failed to fetch posts from the external service",
+      });
+      expect(errorSpy).toHaveBeenCalledOnce();
+      expect(errorSpy.mock.calls[0][0]).toContain("invalid JSON");
+      expect(errorSpy.mock.calls[0][0]).not.toContain("network error");
+    });
+
+    it("JSON that is not an array → 502 and logs an unexpected shape", async () => {
+      fetchSpy.mockResolvedValue(Response.json({ not: "an array" }));
+
+      const res = await callGet("?userId=3");
+
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({
+        error: "Failed to fetch posts from the external service",
+      });
+      expect(errorSpy).toHaveBeenCalledOnce();
+      expect(errorSpy.mock.calls[0][0]).toContain("unexpected response shape");
+      expect(errorSpy.mock.calls[0][0]).toContain(`${DEFAULT_URL}?userId=3`);
+    });
+
     it("network error → 502 and logs it", async () => {
       fetchSpy.mockRejectedValue(new TypeError("fetch failed"));
 
