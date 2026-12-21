@@ -73,6 +73,7 @@ app/
   api/posts/route.ts   # GET /api/posts?userId=N: validates input, calls JSONPlaceholder
   posts/page.tsx       # /posts page: search state and layout
   page.tsx             # redirects / to /posts
+  icon.svg             # tab icon
 components/
   posts/               # pieces of the /posts page
     SearchPanel.tsx    # sidebar with the title and the user ID search
@@ -80,9 +81,9 @@ components/
     SlowNotice.tsx     # "taking longer than usual" notice
     LoadError.tsx      # error box with "Try again"
     EmptyState.tsx     # "No posts found" message
+    PostCard.tsx       # card for one post
+    PostCardSkeleton.tsx # loading placeholder with the card's shape
   BackToTop.tsx        # floating "Back to top" button
-  PostCard.tsx         # card for one post
-  PostCardSkeleton.tsx # loading placeholder with the card's shape
 hooks/
   useDebounce.ts       # generic debounce hook
   usePosts.ts          # data logic of /posts: debounce, validation, SWR, UI state

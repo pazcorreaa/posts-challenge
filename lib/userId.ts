@@ -2,7 +2,7 @@
 // - valid with userId null: empty value, meaning "no filter" (all posts)
 // - valid with a number: filter by that user
 // - not valid: anything else, so no request should be made
-export type ParsedUserId =
+type ParsedUserId =
   | { valid: true; userId: number | null }
   | { valid: false };
 

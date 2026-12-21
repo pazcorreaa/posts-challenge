@@ -13,6 +13,12 @@ const SEARCH_DEBOUNCE_MS = 500;
 // any longer would leave the user wondering whether the app is broken.
 const SLOW_LOADING_MS = 3000;
 
+// Stop the automatic retries after 5 failed attempts; "Try again" still works.
+const ERROR_RETRY_COUNT = 5;
+
+// Base wait between retries; SWR makes it longer on each attempt (exponential backoff).
+const ERROR_RETRY_INTERVAL_MS = 3000;
+
 /**
  * All the data logic of the posts page: debounce, validation, the SWR request
  * with its retry and slow-connection options, and the derived UI state.
@@ -52,11 +58,11 @@ export function usePosts(search: string) {
     setSlowKey((current) => (current === finishedKey ? null : current));
   }
 
-  const { data, error, isLoading, mutate } = useSWR<Post[]>(key, fetcher, {
+  const { data, error, isLoading, mutate } = useSWR<Post[], Error>(key, fetcher, {
     revalidateOnReconnect: true, // refetch when the connection comes back
     shouldRetryOnError: true, // retry automatically after an error
-    errorRetryCount: 5, // give up after 5 retries
-    errorRetryInterval: 3000, // base wait between retries (ms)
+    errorRetryCount: ERROR_RETRY_COUNT, // see ERROR_RETRY_COUNT
+    errorRetryInterval: ERROR_RETRY_INTERVAL_MS, // see ERROR_RETRY_INTERVAL_MS
     keepPreviousData: true, // keep the previous results visible while a new search loads
     loadingTimeout: SLOW_LOADING_MS, // when to call onLoadingSlow (see SLOW_LOADING_MS)
     onLoadingSlow: (slowRequestKey) => setSlowKey(slowRequestKey),
@@ -76,7 +82,7 @@ export function usePosts(search: string) {
   const { cache } = useSWRConfig();
   const hasCurrentData = key !== null && cache.get(key)?.data !== undefined;
   const isUpdating = !hasCurrentData && isLoading && data !== undefined && !error;
-  const posts = hasCurrentData || isUpdating ? data : undefined;
+  const visiblePosts = hasCurrentData || isUpdating ? data : undefined;
   // Only for the current request, and never next to the error box.
   const showSlowNotice = key !== null && slowKey === key && !error;
 
@@ -94,10 +100,10 @@ export function usePosts(search: string) {
     // Posts of the current search only (undefined while it has none yet).
     currentPosts: hasCurrentData ? data : undefined,
     // Posts to list: the current search's, or the previous ones while updating.
-    posts,
+    visiblePosts,
     isLoading,
     isUpdating,
-    error: error as unknown,
+    error,
     showSlowNotice,
     shownKey,
     retry: () => mutate(),

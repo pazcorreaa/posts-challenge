@@ -89,6 +89,7 @@ posts-challenge/
 │   │   └── page.tsx          # /posts page: search state and layout; composes the panels
 │   ├── layout.tsx            # Root layout: fonts and page metadata (title, description)
 │   ├── page.tsx              # Home page: redirects to /posts
+│   ├── icon.svg              # Tab icon: navy serif "P" on a sky rounded square
 │   └── globals.css
 ├── components/
 │   ├── posts/                # Pieces used only by the /posts page
@@ -96,10 +97,10 @@ posts-challenge/
 │   │   ├── ResultsPanel.tsx  # "Posts" heading, summary, skeletons, list; picks the state to show
 │   │   ├── SlowNotice.tsx    # Amber "taking longer than usual" notice (live region)
 │   │   ├── LoadError.tsx     # Red error box with "Try again"
-│   │   └── EmptyState.tsx    # "No posts found for user N."
-│   ├── BackToTop.tsx         # Floating "Back to top" button (scrolls up, focuses the search)
-│   ├── PostCard.tsx          # Presentational card for one post
-│   └── PostCardSkeleton.tsx  # Loading placeholder with the same shape as PostCard
+│   │   ├── EmptyState.tsx    # "No posts found for user N."
+│   │   ├── PostCard.tsx      # Presentational card for one post
+│   │   └── PostCardSkeleton.tsx # Loading placeholder with the same shape as PostCard
+│   └── BackToTop.tsx         # Floating "Back to top" button (scrolls up, focuses the search)
 ├── hooks/
 │   ├── useDebounce.ts        # Generic debounce hook used by the search input
 │   └── usePosts.ts           # Data logic of /posts: debounce, validation, SWR, derived UI state
@@ -117,7 +118,7 @@ posts-challenge/
 └── package.json
 ```
 
-`api/` and `posts/` live inside `app/` because Next.js builds the URLs from that folder structure. `components/`, `hooks/`, `lib/` and `types/` live at the root because they are not routes. Components used only by `/posts` are grouped in `components/posts/`; the ones that could be reused elsewhere (`PostCard`, `PostCardSkeleton`, `BackToTop`) stay in `components/`. A `route.ts` and a `page.tsx` cannot share the same folder, which is why the API lives under `app/api/`.
+`api/` and `posts/` live inside `app/` because Next.js builds the URLs from that folder structure. `components/`, `hooks/`, `lib/` and `types/` live at the root because they are not routes. Components of the `/posts` page, including `PostCard` and `PostCardSkeleton`, are grouped in `components/posts/`; `BackToTop`, which knows nothing about posts, stays in `components/`. A `route.ts` and a `page.tsx` cannot share the same folder, which is why the API lives under `app/api/`.
 
 ---
 
@@ -149,7 +150,7 @@ The shape of a post, as returned by JSONPlaceholder: `userId`, `id`, `title`, `b
 - **Why 502 and 504:** 502 means "the upstream service failed" and 504 "the upstream service did not answer in time"; both are accurate and distinguish these cases from bugs in our own code (500). Returning an error status matters: it makes SWR detect the failure and retry.
 - **CDN cache (decision 24):** 200 responses send `Cache-Control: public, s-maxage=300, stale-while-revalidate=86400` (constants `CDN_MAX_AGE_SECONDS` and `CDN_STALE_WHILE_REVALIDATE_SECONDS`). `s-maxage` applies only to shared caches, so Vercel's CDN keeps each URL (the query string is part of the key, so `?userId=3` and `?userId=4` are cached separately) for 5 minutes and can serve an old copy for up to a day while it refreshes it in the background; the browser does not cache it, so SWR's own cache, retries and refetch on reconnect work as before. Every error (400, 502, 504) sends `Cache-Control: no-store`, so a temporary upstream problem is never stored and served to everyone. Route Handlers are **not cached by default** in this Next.js version, so without these headers every request ran the function and reached JSONPlaceholder. On Vercel, the `x-vercel-cache` response header shows `MISS` or `HIT`.
 
-### `components/PostCard.tsx`
+### `components/posts/PostCard.tsx`
 
 Purely presentational: receives a `post` and renders it. It does no fetching and holds no state.
 
@@ -164,11 +165,11 @@ Client component with a floating round button (bottom right, 44 px, teal with a 
 
 - A passive `scroll` listener shows it once the page is scrolled more than one screen (`window.scrollY > window.innerHeight`) and hides it near the top.
 - While hidden it uses `invisible` (`visibility: hidden`), which also removes it from the tab order and the accessibility tree, plus `opacity-0`; it fades in and out in 200 ms.
-- On click: `window.scrollTo({ top: 0 })` with `behavior: "smooth"`, or `"auto"` (instant) when `prefers-reduced-motion: reduce` matches. Then it focuses the search input (`focusId="user-id"`) with `preventScroll: true`, so focusing does not interrupt the smooth scroll and the user can type right away.
+- On click: `window.scrollTo({ top: 0 })` with `behavior: "smooth"`, or `"auto"` (instant) when `prefers-reduced-motion: reduce` matches. Then it focuses the search input (`focusId={SEARCH_INPUT_ID}`, the input id exported by `SearchPanel`) with `preventScroll: true`, so focusing does not interrupt the smooth scroll and the user can type right away.
 - Hover goes to navy; `motion-safe:active:scale-95` gives a small press effect; visible `focus-visible` outline in teal.
 - Respects the iPhone safe area (`bottom: max(1rem, env(safe-area-inset-bottom))`). The page has extra bottom padding (`pb-28`) so the button never hides the last card.
 
-### `components/PostCardSkeleton.tsx`
+### `components/posts/PostCardSkeleton.tsx`
 
 Placeholder shown three times during the first load, with the same border, padding and line layout as `PostCard`, so the page does not jump when the posts arrive.
 
@@ -217,8 +218,8 @@ Placeholder shown three times during the first load, with the same border, paddi
 The page is split in three layers (see decision 21):
 
 - **`app/posts/page.tsx`** (client component, `"use client"`, because SWR runs in the browser) holds only the input text (`search`), the input ref and `clearSearch`, calls `usePosts(search)`, and lays out `SearchPanel`, `ResultsPanel`, the footer and `BackToTop`. The components it imports run in the browser too, so they do not need their own `"use client"`.
-- **`hooks/usePosts.ts`** holds all the data logic described below: debounce, validation, the SWR key and options, `slowKey`, `hasCurrentData`, `isUpdating`, `shownKey`. It returns only what the UI needs: `isValid`, `userId`, `currentPosts` (the current search's posts, `undefined` while it has none yet, which replaces `hasCurrentData` in the UI), `posts` (current or previous while updating), `isLoading`, `isUpdating`, `error`, `showSlowNotice`, `shownKey` and `retry`.
-- **`components/posts/`**: `SearchPanel` (props: `search`, `onSearchChange`, `onClear`, `isValid`, `inputRef`), `ResultsPanel` (the values from `usePosts` plus `onRetry`; it decides which state to show), and the three states it renders: `SlowNotice` (`show`), `LoadError` (`isClientError`, `onRetry`) and `EmptyState` (`userId`). Every component gets typed props; there is no context or state library.
+- **`hooks/usePosts.ts`** holds all the data logic described below: debounce, validation, the SWR key and options, `slowKey`, `hasCurrentData`, `isUpdating`, `shownKey`. It returns only what the UI needs: `isValid`, `userId`, `currentPosts` (the current search's posts, `undefined` while it has none yet, which replaces `hasCurrentData` in the UI), `visiblePosts` (current or previous while updating), `isLoading`, `isUpdating`, `error`, `showSlowNotice`, `shownKey` and `retry`.
+- **`components/posts/`**: `SearchPanel` (props: `search`, `onSearchChange`, `onClear`, `isValid`, `inputRef`), `ResultsPanel` (the values from `usePosts` plus `onRetry`; it decides which state to show), and the three states it renders: `SlowNotice` (`show`), `LoadError` (`isRejected`, `onRetry`) and `EmptyState` (`userId`). Every component gets typed props; there is no context or state library.
 
 The rest of this section describes the behavior, which did not change with the split.
 - **Search flow:**
@@ -235,8 +236,8 @@ The rest of this section describes the behavior, which did not change with the s
 | --- | --- | --- |
 | `revalidateOnReconnect` | `true` | Refetch automatically when the connection comes back |
 | `shouldRetryOnError` | `true` | Retry automatically after an error |
-| `errorRetryCount` | `5` | Stop after 5 retries to avoid retrying forever |
-| `errorRetryInterval` | `3000` ms | Base wait between retries; SWR increases it on each attempt (exponential backoff), which avoids flooding a weak connection |
+| `errorRetryCount` | `5` (`ERROR_RETRY_COUNT`) | Stop after 5 retries to avoid retrying forever |
+| `errorRetryInterval` | `3000` ms (`ERROR_RETRY_INTERVAL_MS`) | Base wait between retries; SWR increases it on each attempt (exponential backoff), which avoids flooding a weak connection |
 | `keepPreviousData` | `true` | Keep the previous results on screen while a new search loads, instead of flashing an empty list |
 | `onErrorRetry` | custom | No retries for 4xx (the request itself is wrong); every other error uses SWR's default retry handler (`SWRConfig.defaultValue.onErrorRetry`) |
 | `loadingTimeout` | `3000` ms | If a request with no data to show takes longer than this, SWR calls `onLoadingSlow` |
@@ -349,7 +350,8 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 | 2026-12-21 | - | Refactor: `/posts` page split into `SearchPanel`, `ResultsPanel`, `SlowNotice`, `LoadError` and `EmptyState`; data logic moved to `hooks/usePosts.ts`; fetcher to `lib/fetcher.ts`; `userId` rule shared by the page and the API in `lib/userId.ts`. Same HTML in 11 states (compared before and after with Playwright) | PR #12 |
 | 2026-12-21 | - | Twelve-Factor: `POSTS_API_URL` server-only variable with `.env.example`, 8 s upstream timeout returning 504, `console.error` logs for upstream failures, `engines.node` 22.x. Tested with an unreachable URL (502), an upstream answering 500 (502) and one that never answers (504 after 8 s) | PR #13 |
 | 2026-12-21 | - | Tests: Vitest with 36 unit tests for `parseUserId`, `isClientError`/`fetcher` and the `/api/posts` route (mocked `fetch`); `npm test` script; `@types/node` bumped to 22. Fixes found by the tests: invalid JSON from upstream and a non-array JSON body now return 502 "Failed to fetch posts from the external service" and are logged as such (before: "network error" / passed on with 200) | PR #14 |
-| 2026-12-21 | - | CDN cache: 200 responses from `/api/posts` send `Cache-Control: public, s-maxage=300, stale-while-revalidate=86400`; every error sends `no-store`; 9 new tests (45 in total) | - |
+| 2026-12-21 | - | CDN cache: 200 responses from `/api/posts` send `Cache-Control: public, s-maxage=300, stale-while-revalidate=86400`; every error sends `no-store`; 9 new tests (45 in total) | PR #15 |
+| 2026-12-21 | - | Clean-code pass (no behavior change): unused Geist Mono font, `--font-mono` token, template images in `public/` and template comment in `next.config.ts` removed; SWR retry values as named constants; `posts` → `visiblePosts` and `LoadError`'s `isClientError` prop → `isRejected`; shared `SEARCH_INPUT_ID`; `PostCard` and `PostCardSkeleton` moved to `components/posts/`; SWR error typed as `Error` instead of an `unknown` cast (also in `ResultsPanel`); `ParsedUserId` no longer exported; help and error ids derived from `SEARCH_INPUT_ID`; default `favicon.ico` replaced by `app/icon.svg` (navy serif "P" on sky); `.env*` comment in `.gitignore` rewritten. Same HTML in 11 states (Playwright) | - |
 
 ---
 
@@ -370,9 +372,9 @@ Paste this block at the start of a prompt about this project:
 
 > Project: Next.js 16 (App Router) + React 19 + TypeScript + Tailwind 4 + SWR 2.5, deployed on Vercel. Technical challenge for an entry-level role.
 > Goal: list posts from JSONPlaceholder (`/posts`, 100 posts, userId 1–10) and filter them by `userId`; target users have bad or unstable connections.
-> Architecture: browser page `app/posts/page.tsx` (client component that composes `components/posts/SearchPanel` and `ResultsPanel`; data logic in `hooks/usePosts.ts`, fetcher in `lib/fetcher.ts`, shared `userId` rule in `lib/userId.ts`; SWR with `revalidateOnReconnect`, `shouldRetryOnError`, `errorRetryCount: 5`, `errorRetryInterval: 3000`, `keepPreviousData`, and a custom `onErrorRetry` that skips 4xx and otherwise calls SWR's default) → own Route Handler `app/api/posts/route.ts` (validates `userId`: empty = all posts, invalid = 400, upstream failure = 502) → JSONPlaceholder. Search: `userId` input debounced 500 ms with `hooks/useDebounce.ts`, validated in the client (invalid = `null` SWR key, no request), SWR key `/api/posts` or `/api/posts?userId=N`; the fetcher throws a `FetchError` with the HTTP status. Slow connection: `loadingTimeout: 3000` + `onLoadingSlow` store the slow request's key; `onSuccess`/`onError` clear it; the amber notice shows only when that key equals the current key and there is no error. Shared type in `types/post.ts`; presentational `components/PostCard.tsx`.
+> Architecture: browser page `app/posts/page.tsx` (client component that composes `components/posts/SearchPanel` and `ResultsPanel`; data logic in `hooks/usePosts.ts`, fetcher in `lib/fetcher.ts`, shared `userId` rule in `lib/userId.ts`; SWR with `revalidateOnReconnect`, `shouldRetryOnError`, `errorRetryCount: 5`, `errorRetryInterval: 3000`, `keepPreviousData`, and a custom `onErrorRetry` that skips 4xx and otherwise calls SWR's default) → own Route Handler `app/api/posts/route.ts` (validates `userId`: empty = all posts, invalid = 400, upstream failure = 502) → JSONPlaceholder. Search: `userId` input debounced 500 ms with `hooks/useDebounce.ts`, validated in the client (invalid = `null` SWR key, no request), SWR key `/api/posts` or `/api/posts?userId=N`; the fetcher throws a `FetchError` with the HTTP status. Slow connection: `loadingTimeout: 3000` + `onLoadingSlow` store the slow request's key; `onSuccess`/`onError` clear it; the amber notice shows only when that key equals the current key and there is no error. Shared type in `types/post.ts`; presentational `components/posts/PostCard.tsx`.
 > Constraints: keep it simple, no over-engineering, no extra features; code and comments in English; Cache Components disabled; one branch + pull request per step.
-> UI: Tailwind 4 color tokens in `app/globals.css` (`navy` text, `teal` accent and only on white as text, `sky` decorative only, `beige` background, white surfaces; amber/red for status), all text WCAG AA, Geist font for the body and Newsreader (`font-display`) for the title only, light theme only; `components/PostCardSkeleton.tsx` for the first load; `components/BackToTop.tsx`; subtle motion only behind `motion-safe` (hover lift, press, 200 ms fade-in replayed per search via `key={shownKey}`).
+> UI: Tailwind 4 color tokens in `app/globals.css` (`navy` text, `teal` accent and only on white as text, `sky` decorative only, `beige` background, white surfaces; amber/red for status), all text WCAG AA, Geist font for the body and Newsreader (`font-display`) for the title only, light theme only; `components/posts/PostCardSkeleton.tsx` for the first load; `components/BackToTop.tsx`; subtle motion only behind `motion-safe` (hover lift, press, 200 ms fade-in replayed per search via `key={shownKey}`).
 > Current status: all 5 steps done; `assumptions.md` and `README.md` written; UI polished. No pending work.
 
 ---

@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import BackToTop from "@/components/BackToTop";
-import SearchPanel from "@/components/posts/SearchPanel";
+import SearchPanel, { SEARCH_INPUT_ID } from "@/components/posts/SearchPanel";
 import ResultsPanel from "@/components/posts/ResultsPanel";
 import { usePosts } from "@/hooks/usePosts";
 
@@ -15,7 +15,7 @@ export default function PostsPage() {
     isValid,
     userId,
     currentPosts,
-    posts,
+    visiblePosts,
     isLoading,
     isUpdating,
     error,
@@ -47,7 +47,7 @@ export default function PostsPage() {
           isValid={isValid}
           userId={userId}
           currentPosts={currentPosts}
-          posts={posts}
+          visiblePosts={visiblePosts}
           isLoading={isLoading}
           isUpdating={isUpdating}
           error={error}
@@ -67,7 +67,7 @@ export default function PostsPage() {
         </a>
       </footer>
 
-      <BackToTop focusId="user-id" />
+      <BackToTop focusId={SEARCH_INPUT_ID} />
     </div>
   );
 }

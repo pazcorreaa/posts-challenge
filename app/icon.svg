@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Sky blue (#C8D9E6) rounded square with a navy (#2F4156) serif "P",
+       drawn as a path because an SVG icon cannot load the title's web font. -->
+  <rect width="64" height="64" rx="14" fill="#C8D9E6"/>
+  <path fill="#2F4156" fill-rule="evenodd" d="M16 13H36.5C45 13 49.5 17.8 49.5 24C49.5 30.2 45 35 36.5 35H28V48H33V51H15V48H20V16H16Z M28 16V32H35.5C40 32 42 29 42 24C42 19 40 16 35.5 16Z"/>
+</svg>
