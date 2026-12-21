@@ -14,6 +14,7 @@ A Next.js app that lists posts and filters them by user, built to work well on s
 - A notice when a request takes longer than 3 seconds.
 - Clear loading, empty and error states, with a "Try again" button.
 - Loading skeletons shaped like the post cards, and a mobile-friendly layout (works from 375 px wide, with visible keyboard focus).
+- A calm five-color palette where all text meets WCAG AA contrast (4.5:1).
 
 ## Tech stack
 

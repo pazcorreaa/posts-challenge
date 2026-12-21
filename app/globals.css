@@ -5,23 +5,30 @@
   --font-mono: var(--font-geist-mono);
 }
 
-/* Calm, cool neutrals with a single accent. */
+/*
+ * Palette. Contrast (WCAG) is noted where it limits how a color can be used.
+ * White (#ffffff) comes from Tailwind: cards, input and banners.
+ */
 @theme {
-  --color-paper: #f5f7f6; /* page background */
-  --color-surface: #ffffff; /* cards and inputs */
-  --color-ink: #1b2422; /* main text */
-  --color-muted: #5a6662; /* secondary text */
-  --color-line: #dce3e0; /* borders and skeletons */
-  --color-accent: #1d6b6f; /* focus, user label, activity */
+  /* Headings, main text, primary button hover. 10.4:1 on white, 9.2:1 on beige. */
+  --color-navy: #2f4156;
+  /* Accent: primary buttons, focus rings, secondary text, search input border.
+     Text: 4.5:1 on white only, never as small text on beige or sky.
+     As a control border it needs 3:1: 3.95:1 on beige. */
+  --color-teal: #567c8d;
+  /* Decorative only (borders, badge background, skeletons, hovers). Never text. */
+  --color-sky: #c8d9e6;
+  /* Page background. */
+  --color-beige: #f5efeb;
 }
 
 html {
   color-scheme: light;
-  background: var(--color-paper);
+  background: var(--color-beige);
 }
 
 body {
-  background: var(--color-paper);
-  color: var(--color-ink);
+  background: var(--color-beige);
+  color: var(--color-navy);
   font-family: var(--font-sans), system-ui, sans-serif;
 }
