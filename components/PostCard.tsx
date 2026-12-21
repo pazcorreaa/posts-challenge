@@ -6,7 +6,8 @@ type PostCardProps = {
 
 export default function PostCard({ post }: PostCardProps) {
   return (
-    <article className="rounded-xl border border-sky bg-white p-5 sm:p-6">
+    // Hover: a slightly stronger border and a soft navy-tinted shadow; the lift only with motion-safe.
+    <article className="rounded-xl border border-sky bg-white p-5 transition duration-200 ease-out hover:border-teal/50 hover:shadow-[0_8px_24px_-12px_rgb(47_65_86/0.3)] motion-safe:hover:-translate-y-0.5 sm:p-6">
       <div className="mb-3 flex items-center justify-between gap-4 text-sm">
         {/* Navy, not teal, on the sky badge: teal on sky is below 4.5:1 */}
         <span className="rounded-full bg-sky px-2.5 py-0.5 font-medium text-navy">
