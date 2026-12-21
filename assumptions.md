@@ -35,6 +35,7 @@ This document lists the assumptions I made and the decisions I took where the ch
 - **8 s timeout.** The API route stops waiting for JSONPlaceholder after 8 seconds and returns `504` ("The external service took too long to respond"). 8 s is longer than the 3 s slow-connection notice, so users see that notice first, and shorter than the time limit of a serverless function, so the app answers with its own clear error instead of being cut off. It is an estimate, not measured on real users. A `504` is a server error, so the page keeps retrying it like a `502`.
 - **Environment variable.** The URL of the posts API comes from `POSTS_API_URL`, read only on the server, and falls back to JSONPlaceholder when it is not set. It is documented in `.env.example`.
 - **Logging.** When the call to the external API fails, the server logs one line with the URL and the HTTP status or the type of failure (timeout or network). No user data or secrets are logged; the URL holds only the API address and the user ID.
+- **CDN cache.** Successful API responses are cached by Vercel's CDN for 5 minutes (`s-maxage=300`), which is fine because the posts do not change; the browser does not cache them, so SWR can always refetch. Error responses are sent with `no-store` and are never cached.
 
 ## Slow connection notice
 

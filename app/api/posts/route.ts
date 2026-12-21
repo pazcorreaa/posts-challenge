@@ -11,6 +11,23 @@ const DEFAULT_POSTS_API_URL = "https://jsonplaceholder.typicode.com/posts";
 // being cut off). An estimate, not measured on real users.
 const UPSTREAM_TIMEOUT_MS = 8000;
 
+// CDN cache for successful responses. s-maxage (not max-age) applies only to
+// shared caches such as Vercel's CDN: the browser does not cache the response,
+// so SWR keeps control of the client cache and can always refetch (e.g. on reconnect).
+// 300 s: the CDN answers repeated requests for the same URL for 5 minutes
+// without running this function. The posts do not change, so that is safe.
+const CDN_MAX_AGE_SECONDS = 300;
+// 86400 s (1 day): after those 5 minutes, the CDN may still serve the old copy
+// right away while it fetches a fresh one in the background.
+const CDN_STALE_WHILE_REVALIDATE_SECONDS = 86400;
+const SUCCESS_HEADERS = {
+  "Cache-Control": `public, s-maxage=${CDN_MAX_AGE_SECONDS}, stale-while-revalidate=${CDN_STALE_WHILE_REVALIDATE_SECONDS}`,
+};
+
+// Errors are never cached: a temporary upstream problem must not be stored
+// by the CDN and served to everyone.
+const ERROR_HEADERS = { "Cache-Control": "no-store" };
+
 export async function GET(request: NextRequest) {
   // Server-only config (no NEXT_PUBLIC_ prefix), read on every request.
   const baseUrl = process.env.POSTS_API_URL || DEFAULT_POSTS_API_URL;
@@ -22,7 +39,7 @@ export async function GET(request: NextRequest) {
   if (!parsed.valid) {
     return Response.json(
       { error: "userId must be a positive integer" },
-      { status: 400 }
+      { status: 400, headers: ERROR_HEADERS }
     );
   }
 
@@ -39,7 +56,7 @@ export async function GET(request: NextRequest) {
       console.error(`[api/posts] Upstream error: status ${res.status} for ${url}`);
       return Response.json(
         { error: "Failed to fetch posts from the external service" },
-        { status: 502 }
+        { status: 502, headers: ERROR_HEADERS }
       );
     }
 
@@ -50,18 +67,18 @@ export async function GET(request: NextRequest) {
       console.error(`[api/posts] Upstream returned an unexpected response shape for ${url}`);
       return Response.json(
         { error: "Failed to fetch posts from the external service" },
-        { status: 502 }
+        { status: 502, headers: ERROR_HEADERS }
       );
     }
 
-    return Response.json(posts as Post[]);
+    return Response.json(posts as Post[], { headers: SUCCESS_HEADERS });
   } catch (error) {
     // 502: the upstream service answered, but the body is not valid JSON.
     if (error instanceof SyntaxError) {
       console.error(`[api/posts] Upstream returned invalid JSON for ${url}`);
       return Response.json(
         { error: "Failed to fetch posts from the external service" },
-        { status: 502 }
+        { status: 502, headers: ERROR_HEADERS }
       );
     }
 
@@ -72,7 +89,7 @@ export async function GET(request: NextRequest) {
       );
       return Response.json(
         { error: "The external service took too long to respond" },
-        { status: 504 }
+        { status: 504, headers: ERROR_HEADERS }
       );
     }
 
@@ -80,7 +97,7 @@ export async function GET(request: NextRequest) {
     console.error(`[api/posts] Upstream network error for ${url}`);
     return Response.json(
       { error: "The external service is unreachable" },
-      { status: 502 }
+      { status: 502, headers: ERROR_HEADERS }
     );
   }
 }

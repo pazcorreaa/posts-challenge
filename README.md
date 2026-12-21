@@ -62,6 +62,10 @@ The app works without any configuration. One optional environment variable is re
 
 To change it locally, copy `.env.example` to `.env.local` and edit the value; on Vercel, set it in the project's environment variables. `.env.example` is committed as documentation; real `.env` files are ignored by git.
 
+### CDN cache
+
+Successful `/api/posts` responses are cached by Vercel's CDN for 5 minutes; errors are never cached. To check it on the deployed site, open DevTools → Network, request `/api/posts?userId=3` twice and look at the `x-vercel-cache` response header: `MISS` on the first request, `HIT` after. (Locally, with `npm run dev`, there is no CDN, so that header does not appear.)
+
 ## Project structure
 
 ```
