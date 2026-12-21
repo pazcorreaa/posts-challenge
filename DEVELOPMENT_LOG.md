@@ -129,7 +129,7 @@ The shape of a post, as returned by JSONPlaceholder: `userId`, `id`, `title`, `b
 Purely presentational: receives a `post` and renders it. It does no fetching and holds no state.
 
 - Uses `<article>` (semantic HTML for a self-contained item).
-- Shows "User N" in the accent color (the field users filter by), "Post N", the title and the body.
+- Shows a "User N" badge (the field users filter by; navy text on a sky-blue background), "Post N" in teal, the title and the body in navy.
 - `first-letter:uppercase` capitalizes the lowercase API text without changing the data; `whitespace-pre-line` keeps the line breaks in `body`.
 - Bordered card with no shadow or hover effect: the cards are not clickable, so they should not look interactive.
 
@@ -142,7 +142,18 @@ Placeholder shown three times during the first load, with the same border, paddi
 
 ### `app/globals.css` (design tokens)
 
-- Tailwind 4 `@theme` colors used across the page: `paper` (page background), `surface` (cards and input), `ink` (text), `muted` (secondary text), `line` (borders, skeletons) and a single `accent` (focus, user label, activity).
+- Tailwind 4 `@theme` colors used across the page (see decision 18 for the roles and contrast limits):
+
+| Token | Hex | Use |
+| --- | --- | --- |
+| `navy` | `#2F4156` | Headings, main text, hover of primary buttons |
+| `teal` | `#567C8D` | Accent: primary buttons (white text), focus rings, search input border, secondary text on white |
+| `sky` | `#C8D9E6` | Decorative only: borders, "User N" badge background, skeletons, hover highlights |
+| `beige` | `#F5EFEB` | Page background |
+| `white` (Tailwind) | `#FFFFFF` | Cards, input, banners, empty state |
+
+- Amber (slow-connection notice) and red (errors) stay as Tailwind status colors, on white banners with a colored left border.
+- Each token has its contrast ratios noted in a comment, so the limits are visible where the colors are defined.
 - `body` uses the Geist font configured in `app/layout.tsx` (the template forced Arial, so Geist was loaded but not used).
 - Light theme only (see decision 17).
 
@@ -188,7 +199,7 @@ Client component (`"use client"`), because SWR runs in the browser.
 - **UI states:**
   - First load: three `PostCardSkeleton`s plus an sr-only "Loading posts" text.
   - Any request with no data on screen yet that takes over 3 s: amber "This is taking longer than usual…" banner.
-  - New search loading with previous results visible: "Updating…" above the list (in an `aria-live` region); the previous results are dimmed (`opacity-60`) and marked `aria-busy`.
+  - New search loading with previous results visible: "Updating…" above the list (in an `aria-live` region), and the list is marked `aria-busy`. The results are not dimmed (see decision 18).
   - Success: summary ("Showing 10 posts for user 3" / "Showing 100 posts") and a grid of `PostCard`s, keyed by `post.id`.
   - Empty result: "No posts found for user 11." plus the hint "Try a user ID from 1 to 10."
   - Error **with no data for the current search**: red message plus a "Try again" button (`mutate()`). For network/5xx errors it says it keeps retrying; for 4xx it asks to check the user ID.
@@ -218,6 +229,7 @@ Client component (`"use client"`), because SWR runs in the browser.
 | 15 | `keepPreviousData` for searches | The list does not flash empty while a new search loads; an "Updating…" note shows that it is refreshing | The page must check that the visible data belongs to the current search |
 | 16 | Slow-connection notice after 3 s, as an amber banner | The API normally answers in well under 1 s, so 3 s signals a real problem; shorter would flash on ordinary hiccups, longer would leave users wondering if the app is broken. Amber, not red, because nothing failed: the request is still running | On very slow networks the notice appears often; the threshold is a guess, not measured on real users |
 | 17 | Remove the template's dark mode; light theme only | The `create-next-app` dark mode only darkened the page background while the page kept dark text, so it was broken (dark text on a near-black background). A proper dark theme is extra work beyond the challenge | Users with a system dark theme see a light page |
+| 18 | Five-color palette with WCAG AA contrast for all text | Roles: navy for headings and text, teal as the single accent (primary buttons, focus, input border, secondary text on white), sky blue decorative only, beige page background, white surfaces; amber and red kept as status colors. Teal is exactly 4.5:1 on white, so three exceptions keep every text at AA: (1) navy text on the sky "User N" badge (teal on sky is 3.1:1); (2) navy, not teal, for secondary text on beige (teal is 3.95:1 there); (3) no dimming of the previous results while updating, because lower opacity drops the text below 4.5:1. The teal input border meets the 3:1 rule for controls (3.95:1 on beige). Checked with a Playwright script that measures every visible text in 9 states | Teal has no margin at 4.5:1, so any lighter shade or opacity on teal text would fail; secondary text on beige has less visual hierarchy |
 
 ---
 
@@ -267,7 +279,8 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 | 2026-12-17 | - | Fix: hide "Loading posts..." while the error box is shown | PR #5 |
 | 2026-12-17 | 5 | Slow-connection notice: `loadingTimeout: 3000` + `onLoadingSlow`, hidden on success/error and when the search changes | PR #6 |
 | 2026-12-17 | - | `assumptions.md` rewritten in English for the evaluators; project `README.md` replaces the default one | PR #7 |
-| 2026-12-20 | - | UI polish: header, design tokens in `globals.css`, Geist font applied, `PostCardSkeleton` loading state, refined cards, input, banners and summary, dimmed results while updating, template dark mode removed | - |
+| 2026-12-20 | - | UI polish: header, design tokens in `globals.css`, Geist font applied, `PostCardSkeleton` loading state, refined cards, input, banners and summary, dimmed results while updating, template dark mode removed | PR #8 |
+| 2026-12-21 | - | New color palette (navy, teal, sky blue, beige, white) as theme tokens; teal input border; white banners; dimming while updating removed; all text checked at WCAG AA | - |
 
 ---
 
@@ -290,7 +303,7 @@ Paste this block at the start of a prompt about this project:
 > Goal: list posts from JSONPlaceholder (`/posts`, 100 posts, userId 1–10) and filter them by `userId`; target users have bad or unstable connections.
 > Architecture: browser page `app/posts/page.tsx` (client component, SWR with `revalidateOnReconnect`, `shouldRetryOnError`, `errorRetryCount: 5`, `errorRetryInterval: 3000`, `keepPreviousData`, and a custom `onErrorRetry` that skips 4xx and otherwise calls SWR's default) → own Route Handler `app/api/posts/route.ts` (validates `userId`: empty = all posts, invalid = 400, upstream failure = 502) → JSONPlaceholder. Search: `userId` input debounced 500 ms with `hooks/useDebounce.ts`, validated in the client (invalid = `null` SWR key, no request), SWR key `/api/posts` or `/api/posts?userId=N`; the fetcher throws a `FetchError` with the HTTP status. Slow connection: `loadingTimeout: 3000` + `onLoadingSlow` store the slow request's key; `onSuccess`/`onError` clear it; the amber notice shows only when that key equals the current key and there is no error. Shared type in `types/post.ts`; presentational `components/PostCard.tsx`.
 > Constraints: keep it simple, no over-engineering, no extra features; code and comments in English; Cache Components disabled; one branch + pull request per step.
-> UI: Tailwind 4 design tokens in `app/globals.css` (`paper`, `surface`, `ink`, `muted`, `line`, one `accent`), Geist font, light theme only; `components/PostCardSkeleton.tsx` for the first load.
+> UI: Tailwind 4 color tokens in `app/globals.css` (`navy` text, `teal` accent and only on white as text, `sky` decorative only, `beige` background, white surfaces; amber/red for status), all text WCAG AA, Geist font, light theme only; `components/PostCardSkeleton.tsx` for the first load.
 > Current status: all 5 steps done; `assumptions.md` and `README.md` written; UI polished. No pending work.
 
 ---
