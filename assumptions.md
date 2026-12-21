@@ -12,6 +12,7 @@ This document lists the assumptions I made and the decisions I took where the ch
 
 - **JSONPlaceholder** (`/posts`) is the only data source. It returns 100 posts with user IDs from 1 to 10 (10 posts each).
 - I assumed the data is read-only and does not change, so no create, edit or delete actions are needed.
+- The helper text under the search ("User IDs go from 1 to 10.") comes from this known data. The app does not ask the API for the list of users, so the text would need updating if the data changed.
 
 ## Search by userId
 
@@ -39,7 +40,7 @@ This document lists the assumptions I made and the decisions I took where the ch
 
 - **Tailwind CSS**, as suggested by the challenge: quick to style the cards without extra CSS files.
 - **Accessibility.** The search input has a visible label and helper text, invalid input is marked with `aria-invalid` and announced, and the status messages ("Updating…", the results summary and the slow-connection notice) are in live regions so screen readers announce them. "Clear" returns focus to the input.
-- The design is simple and responsive (single column of cards), focused on readability.
+- The design is simple and responsive, focused on readability: on wide screens the search sits in a sky-blue sidebar next to the results; on phones and tablets it sits on top of them.
 
 ## Out of scope
 

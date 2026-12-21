@@ -31,12 +31,16 @@
   --color-navy: #2f4156;
   /* Accent: primary buttons, focus rings, secondary text, search input border.
      Text: 4.5:1 on white only, never as small text on beige or sky.
-     As a control border it needs 3:1: 3.95:1 on beige. */
+     As a control border it needs 3:1: 3.95:1 on beige, 3.11:1 on sky. */
   --color-teal: #567c8d;
-  /* Decorative only (borders, badge background, skeletons, hovers). Never text. */
+  /* Sidebar background, badges, skeletons, decorative borders. Never text.
+     Text on sky is navy only (7.2:1); teal on sky is 3.1:1. */
   --color-sky: #c8d9e6;
   /* Page background. */
   --color-beige: #f5efeb;
+  /* Results panel: between beige and white, so white cards still stand out.
+     Navy text 9.8:1; teal text is 4.2:1 here, so teal only inside white cards. */
+  --color-paper: #faf7f5;
 }
 
 html {
