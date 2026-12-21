@@ -44,6 +44,14 @@ npm run lint
 npx tsc --noEmit
 ```
 
+## Tests
+
+```bash
+npm test
+```
+
+Runs the [Vitest](https://vitest.dev) unit tests once: the user ID validation, the fetcher, and the `/api/posts` route with a mocked `fetch` (no real network). The UI is not covered by automated tests (see [assumptions.md](assumptions.md#tests)). Tests run locally with `npm test`; there is no CI workflow.
+
 ## Configuration
 
 The app works without any configuration. One optional environment variable is read by the server only (no `NEXT_PUBLIC_` prefix, so it never reaches the browser):
@@ -79,6 +87,8 @@ lib/
   userId.ts            # user ID validation shared by the page and the API
 types/post.ts          # Post type shared by the API and the UI
 .env.example           # documents the POSTS_API_URL environment variable
+vitest.config.mts      # test config (only the "@/" alias)
+*.test.ts              # unit tests next to the code they test
 ```
 
 ## How to test slow and offline connections
