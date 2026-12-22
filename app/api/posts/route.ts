@@ -5,10 +5,11 @@ import { parseUserId } from "@/lib/userId";
 // Used when POSTS_API_URL is not set (see .env.example).
 const DEFAULT_POSTS_API_URL = "https://jsonplaceholder.typicode.com/posts";
 
-// Abort the call to the external API after 8 s. Longer than the 3 s slow
-// notice in the page (so users see that notice first), and shorter than the
-// serverless function time limit (so we answer with our own 504 instead of
-// being cut off). An estimate, not measured on real users.
+// Abort the call to the external API after 8 s. This server-to-server call
+// normally answers in well under a second, so 8 s without an answer means the
+// service is most likely down. Failing fast with a 504 lets the page's retries
+// start sooner, and 8 s is longer than the 3 s slow notice in the page, so the
+// user is warned first. An estimate, not measured on real users.
 const UPSTREAM_TIMEOUT_MS = 8000;
 
 // CDN cache for successful responses. s-maxage (not max-age) applies only to
