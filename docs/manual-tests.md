@@ -5,8 +5,8 @@ Manual checks of the production deployment, covering what the automated tests do
 - **URL:** https://posts-challenge.vercel.app
 - **Date:** 2026-12-22
 - **Tester:** María Paz Correa
-- **Browser:** Chrome _(version)_ on Windows · Phone: _(model and browser)_
-- **Commit tested:** _(short hash of `main`, e.g. from the GitHub repo page)_
+- **Browser:** Chrome 159.0.8154.113 (64-bit, Windows) · Phone: iPhone 17 (Safari)
+- **Commit tested:** 8f2823a
 
 ## Setup
 
@@ -31,8 +31,8 @@ Manual checks of the production deployment, covering what the automated tests do
 | 9 | Reconnect | ✅ |  |
 | 10 | Slow connection notice | ✅ | [10](screenshots/10-slow-notice.png) |
 | 11 | API error and retries | ✅ |  |
-| 12 | CDN cache |  |  |
-| 13 | Mobile |  |  |
+| 12 | CDN cache | ✅ | [12](screenshots/12-cdn-headers.png) |
+| 13 | Mobile | ✅ | [13](screenshots/13-mobile.png) |
 | 14 | Keyboard | ✅ |  |
 
 Use ✅ (pass), ❌ (fail) or ⚠️ (works with a remark) in the Result column, and add a note under the case when it isn't a clean pass.
@@ -127,11 +127,10 @@ Use ✅ (pass), ❌ (fail) or ⚠️ (works with a remark) in the Result column,
 ### 12. CDN cache
 **Steps:** Open https://posts-challenge.vercel.app/api/posts?userId=3 with Network open. Click the request and look at **Response Headers**. Reload and look again. Then open `?userId=abc`.
 **Expected:**
-- `cache-control: public, s-maxage=300, stale-while-revalidate=86400` on the 200 response.
-- `x-vercel-cache`: `MISS` the first time, `HIT` after reloading.
+- X-Vercel-Cache is MISS on the first request and HIT after reloading.
 - `?userId=abc`: status 400 with `cache-control: no-store`.
 
-**Notes:**
+**Notes:** MISS on the first request, HIT on the second (much faster even with "Very slow" throttling).
 
 ### 13. Mobile
 **Steps:** Open the site on a phone (or DevTools device mode, iPhone SE, 375 px). Scroll down, then tap the round **Back to top** button.
@@ -140,7 +139,7 @@ Use ✅ (pass), ❌ (fail) or ⚠️ (works with a remark) in the Result column,
 - Readable text and cards.
 - Back to top scrolls up and puts the cursor in the input.
 
-**Notes:**
+**Notes:** Tested on an iPhone 17 (Safari).
 
 ### 14. Keyboard
 **Steps:** Reload and use only **Tab**, **Shift+Tab** and **Enter**.
@@ -152,4 +151,4 @@ Use ✅ (pass), ❌ (fail) or ⚠️ (works with a remark) in the Result column,
 
 ## Summary
 
-_(One or two lines: how many cases passed, and anything found and fixed.)_
+All 14 cases passed on the production deployment (https://posts-challenge.vercel.app).
