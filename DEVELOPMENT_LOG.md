@@ -54,24 +54,62 @@ The app uses its own API layer between the browser and JSONPlaceholder (internal
 
 ```mermaid
 flowchart TD
-    U[User] --> P["/posts page<br/>(browser, client component)"]
-    P <--> S["SWR + debounce<br/>(cache, retries)"]
-    S <--> A["/api/posts<br/>(Next.js Route Handler on Vercel)"]
-    A <--> J["JSONPlaceholder<br/>(external API)"]
-    G[GitHub main branch] -. push / pull request .-> V[Vercel deploy]
+    subgraph B["Browser"]
+        P["/posts page<br/>app/posts/page.tsx"] --> H["usePosts<br/>debounce + validation"]
+        H --> S["SWR<br/>in-memory cache, retries"]
+    end
+    subgraph V["Vercel"]
+        C["CDN<br/>caches 200 responses for 5 min"] --> R["/api/posts Route Handler<br/>validates, calls upstream with an 8 s timeout, logs errors"]
+    end
+    S -->|"GET /api/posts?userId=N"| C
+    R -->|"URL from POSTS_API_URL"| J["JSONPlaceholder"]
+    U["lib/userId.ts<br/>parseUserId"] -.->|shared rule| H
+    U -.->|shared rule| R
+    G["GitHub<br/>main and pull requests"] -.->|deploys| V
 ```
 
-### Request flow
+### Client search flow
 
-1. The user opens `/posts` (and, from step 4, types a `userId`).
-2. SWR, running in the browser, requests `/api/posts` (or `/api/posts?userId=X`).
-3. The Route Handler validates the input, calls JSONPlaceholder and returns the result.
-4. SWR caches the result and the page renders the cards. If the request fails or the connection drops, SWR retries automatically.
+What happens in the browser (`hooks/usePosts.ts`) after each keystroke:
+
+```mermaid
+flowchart TD
+    A["User types in the input"] --> B["Debounce<br/>500 ms, 0 if the input is empty"]
+    B --> C{"Valid userId?<br/>parseUserId"}
+    C -->|No| D["Inline error under the input<br/>no request"]
+    C -->|Yes| E{"Already in the SWR cache?"}
+    E -->|Yes| F["Shown instantly<br/>revalidated in the background"]
+    E -->|No| G["Request to /api/posts<br/>previous results stay visible"]
+    G -.->|"no answer after 3 s"| N["Amber slow notice"]
+    G --> I{"Response"}
+    I -->|200| J["List of posts, or empty state"]
+    I -->|4xx| K["Error message<br/>no retries"]
+    I -->|"5xx or network error"| L["Error box<br/>up to 5 retries with backoff, or Try again"]
+    L -.->|"a retry succeeds"| J
+```
+
+### API flow
+
+What happens on Vercel for each request to `/api/posts`:
+
+```mermaid
+flowchart TD
+    A["GET /api/posts?userId=N"] --> B{"Cached on the CDN?"}
+    B -->|Yes| C["CDN answers<br/>the function does not run"]
+    B -->|No| D{"Valid userId?<br/>parseUserId"}
+    D -->|No| E["400, no-store"]
+    D -->|Yes| F["fetch POSTS_API_URL<br/>8 s timeout"]
+    F -->|"JSON array"| G["200 with the list<br/>cached by the CDN for 5 min"]
+    F -->|"no answer in 8 s"| H["504, no-store<br/>logged"]
+    F -->|"HTTP error, invalid JSON,<br/>not an array, network error"| I["502, no-store<br/>logged"]
+```
+
+Upstream failures (502, 504) are logged with `console.error`; no error is ever cached. A 400 is not logged, because it is the caller's mistake, not a server problem.
 
 ### Why an own API layer (option B) instead of calling JSONPlaceholder directly (option A)
 
 - **Pros:** separation of concerns (the frontend only renders, the API only fetches data); the data source can change without touching the frontend; a single entry point to validate input and normalize errors.
-- **Cons, accepted knowingly:** one extra network hop per request (slightly more latency, relevant for users with bad connections); one more point of failure; more code. The resilience features (retries, reconnect, debounce) still live in the browser with SWR, so the extra layer does not affect them.
+- **Cons, accepted knowingly:** one extra network hop per request (slightly more latency, relevant for users with bad connections), reduced by the CDN cache (decision 24); one more point of failure; more code. The resilience features (retries, reconnect, debounce) still live in the browser with SWR, so the extra layer does not affect them.
 - Option A is what the challenge literally describes and is simpler. Option B was chosen to show a layered design, while keeping the API layer as thin as possible.
 
 ---
@@ -111,7 +149,10 @@ posts-challenge/
 │   └── userId.test.ts        # Tests for parseUserId
 ├── types/
 │   └── post.ts               # Post type shared by the API and the UI
+├── docs/
+│   └── manual-tests.md       # Manual test plan and results for the production deployment
 ├── .env.example              # Documents POSTS_API_URL (committed; real .env files are ignored)
+├── README.md                 # Project overview, how to run, trade-offs
 ├── assumptions.md            # Assumptions required by the challenge
 ├── DEVELOPMENT_LOG.md        # This file
 ├── vitest.config.mts         # Vitest config: "@/" alias and Node environment
@@ -143,7 +184,7 @@ The shape of a post, as returned by JSONPlaceholder: `userId`, `id`, `title`, `b
 | JSONPlaceholder unreachable (network error) | Caught by `try/catch`; logs the URL and "network error" | 502 `{ "error": "The external service is unreachable" }` |
 
 - **Config:** the base URL is `process.env.POSTS_API_URL`, falling back to `https://jsonplaceholder.typicode.com/posts` when it is not set (`||`, so an empty value also falls back). It has no `NEXT_PUBLIC_` prefix, so it stays on the server. The handler reads `searchParams`, so it runs on every request and reads the variable at runtime, not at build time. Documented in `.env.example`.
-- **Timeout:** `fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) })` with `UPSTREAM_TIMEOUT_MS = 8000`. When it fires, `fetch` rejects with a `DOMException` named `TimeoutError`, which the `catch` turns into a `504`; any other error is a network failure (`502`). 8 s: longer than the 3 s slow notice, so users see that first; shorter than the serverless function limit, so the route answers with its own error instead of being cut off. An estimate, not measured.
+- **Timeout:** `fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) })` with `UPSTREAM_TIMEOUT_MS = 8000`. When it fires, `fetch` rejects with a `DOMException` named `TimeoutError`, which the `catch` turns into a `504`; any other error is a network failure (`502`). Why 8 s: the timeout only applies to the server-to-server call, which normally answers in well under a second, so 8 s without an answer means the service is most likely down; failing fast lets the client's retries start sooner; and 8 s is longer than the 3 s slow notice, so the user is warned first. (The serverless function limit, 300 s, is not the reason: it is far longer.) An estimate, not measured on real users.
 - **Logs:** each failure writes one `console.error` line prefixed with `[api/posts]`, with the URL and the status or the failure type (invalid JSON, unexpected response shape, timeout or network error), e.g. `[api/posts] Upstream timeout after 8000 ms for https://…/posts?userId=3`. Before the tests, an invalid JSON body fell into the generic `catch` and was logged as a "network error" with the "unreachable" message, and a non-array body was passed on with a 200 (the page then showed nothing); both now return 502 with "Failed to fetch posts from the external service", so the client still retries. On Vercel these show up in the function logs. No request data beyond the URL is logged, so `POSTS_API_URL` must not contain credentials.
 - **Client side:** `isClientError` only matches 4xx, so `504` and `502` are retried by SWR with backoff, and the error box says "We'll keep retrying automatically". Checked in the browser: a `504` was retried, a `400` was sent only once.
 - Validation uses `parseUserId` from `lib/userId.ts`, the same function as the page (see decision 21). The value is trimmed and must be digits only and above 0; `Number(...)` normalizes it (`03` → `3`).
@@ -243,7 +284,7 @@ The rest of this section describes the behavior, which did not change with the s
 | `loadingTimeout` | `3000` ms | If a request with no data to show takes longer than this, SWR calls `onLoadingSlow` |
 | `onLoadingSlow` / `onSuccess` / `onError` | callbacks | Show the slow-connection notice for that request's key; hide it when that request finishes |
 
-- **Previous vs current results:** with `keepPreviousData`, `data` can still hold the previous search's posts. The page checks the SWR cache (`cache.get(key)?.data`) to know whether the current search already has its own results (`hasCurrentData`). This keeps the summary and the empty state from describing the wrong search, and hides old results when the new search fails.
+- **Previous vs current results:** with `keepPreviousData`, `data` can still hold the previous search's posts. `usePosts` checks the SWR cache (`cache.get(key)?.data`) to know whether the current search already has its own results (`hasCurrentData`). This keeps the summary and the empty state from describing the wrong search, and hides old results when the new search fails.
 - **Slow connection notice (step 5):**
   - `onLoadingSlow(key)` stores the key of the slow request in `slowKey`. `onSuccess` and `onError` clear it, but only if it is the key of the request that finished.
   - The notice shows only when `slowKey === key` (the current search) and there is no `error`. When the key changes (new search, Clear, invalid input → `null` key), `slowKey` is reset during render, so a notice from an earlier request never carries over.
@@ -270,7 +311,7 @@ The rest of this section describes the behavior, which did not change with the s
 | # | Decision | Reasoning | Trade-off |
 | --- | --- | --- | --- |
 | 1 | Own API layer (option B) | Layered design; frontend decoupled from the data source; single place to validate and normalize errors | Extra hop and more code; challenge literally describes direct calls |
-| 2 | Cache Components disabled | Keeps the default, predictable caching model; Route Handlers stay uncached | None relevant for this app |
+| 2 | Cache Components disabled | Keeps the default, predictable caching model; Next.js does not cache Route Handlers (the CDN cache of decision 24 is set with response headers) | None relevant for this app |
 | 3 | Tailwind CSS | Suggested by the challenge; quick card styling | Long class lists in JSX |
 | 4 | Empty `userId` returns all posts | Natural behavior for an empty search box | - |
 | 5 | Invalid `userId` returns 400 | Clear feedback; avoids useless calls to the external API | Validation lives in the API, so the UI must handle 400 |
@@ -281,7 +322,7 @@ The rest of this section describes the behavior, which did not change with the s
 | 10 | Feature branches + pull requests | Each step gets its own Vercel preview and a reviewable history | Slightly more steps than pushing to `main` |
 | 11 | Code, comments and commits in English | The challenge and the evaluators work in English | - |
 | 12 | 500 ms search debounce | Long enough to skip requests while typing (also on slow phone keyboards), short enough to feel responsive; fewer requests matter on bad connections | Results appear half a second after typing stops. Clearing the input skips the wait (delay 0), because an empty box means "show all posts" and the user has already decided |
-| 13 | Validate `userId` in the client and in the API | Client validation gives instant feedback and avoids useless requests; the API keeps validating because it can be called directly | The same rule lives in two places and must be kept in sync |
+| 13 | Validate `userId` in the client and in the API | Client validation gives instant feedback and avoids useless requests; the API keeps validating because it can be called directly | The rule had to be kept in sync in two places; since decision 21 both use the same `parseUserId` |
 | 14 | No retries on 4xx responses | A bad request fails the same way every time; retrying only wastes the user's data and battery | Relies on the API returning correct status codes |
 | 15 | `keepPreviousData` for searches | The list does not flash empty while a new search loads; an "Updating…" note shows that it is refreshing | The page must check that the visible data belongs to the current search |
 | 16 | Slow-connection notice after 3 s, as an amber banner | The API normally answers in well under 1 s, so 3 s signals a real problem; shorter would flash on ordinary hiccups, longer would leave users wondering if the app is broken. Amber, not red, because nothing failed: the request is still running | On very slow networks the notice appears often; the threshold is a guess, not measured on real users |
@@ -290,7 +331,7 @@ The rest of this section describes the behavior, which did not change with the s
 | 19 | Subtle motion and an editorial serif title | Motion only answers the user or shows what changed: hover and press feedback (150–200 ms), a 200 ms fade-in when a search's results arrive (replayed once per search via `key={shownKey}`, not on every render), and a smooth scroll for "Back to top". Every movement is behind `motion-safe`, and the scroll is instant with reduced motion; nothing delays the content. The title uses Newsreader, an editorial serif designed for screens with an optical-size axis, chosen over Cormorant Garamond (thin hairlines that fade on cheap screens) and Fraunces (very common, more playful). The body stays in Geist. The eyebrow ("A traveler-friendly reader") names who the app is for, without hardcoding data counts that could go out of date. "Back to top" focuses the search so the user can type right away | One more font file to download (only for the title); a floating button can briefly cover the corner of a card while scrolling on mobile |
 | 20 | Sticky search sidebar and shorter helper text | On wide screens the search moves to a sky-blue sidebar that stays visible while scrolling, so the user can start a new search from anywhere in the list, and the results get their own light panel; this separates "what I'm looking for" from "what I found". The look takes ideas from a design reference (soft sidebar, large rounded corners, small uppercase section labels, a number in a white square) without copying it. On phones and tablets the sidebar becomes a top panel, because a sticky panel would take too much of a small screen. All text on sky is navy (teal would be 3.1:1). The helper text became "User IDs go from 1 to 10." with the placeholder "e.g. 3": it tells the user the valid range directly, and "leave empty to see all posts" was dropped because an empty box already shows all posts. The range comes from the known JSONPlaceholder data (see `assumptions.md`) | The range is fixed in the text and would need updating if the data changed; on desktop the sidebar uses width that the cards could otherwise use |
 | 21 | Split the `/posts` page into a data hook and small components; one shared `userId` rule | `page.tsx` had grown to 318 lines mixing data logic and markup. The data logic (debounce, validation, SWR options, `slowKey`, `hasCurrentData`, `shownKey`) moved to a custom hook, `hooks/usePosts.ts`, instead of staying in the page: it is one connected piece (the slow notice, the "Updating…" state and the fade-in all depend on the same SWR key), and in a hook it can be read on its own while the page only shows the layout. The markup moved to `components/posts/` (`SearchPanel`, `ResultsPanel`, `SlowNotice`, `LoadError`, `EmptyState`), each with typed props and no context, because the data flows only one level down. The fetcher and `FetchError` moved to `lib/fetcher.ts`. The `userId` rule was written twice in two different ways (a regex in the page, `Number.isInteger` in the API), so the API accepted `3.0`, `1e1` and `+3` while the page rejected them; `parseUserId` in `lib/userId.ts` is now used by both, with the stricter rule (digits only, above 0). Checked by comparing the page HTML in 11 states before and after: identical | More files to open to follow one feature; `ResultsPanel` takes ten props. The API now answers 400 (same body) to `3.0`, `1e1` and `+3`, which it used to accept |
-| 22 | Twelve-Factor App improvements where they apply | The app is small, so only the factors that fix a real gap were applied. **III Config:** the posts API URL moved from a constant to the server-only variable `POSTS_API_URL` (with JSONPlaceholder as default, so the app still runs with no setup), documented in a committed `.env.example` while real `.env` files stay ignored. **IV Backing services:** the external API is now an attached resource that can be swapped (e.g. a mock) by changing that variable, without code changes. **IX Disposability:** an 8 s `AbortSignal.timeout` on the upstream call, answered with `504`, so a hung upstream does not hold the function until the platform kills it. **X Dev/prod parity:** `engines.node` is `22.x`, so local and Vercel use the same Node major. **XI Logs:** upstream failures are written with `console.error` to stdout/stderr (URL plus status or failure type) and the platform collects them. Already met: **I Codebase** (one repo, many deploys), **II Dependencies** (`package.json` + lockfile), **V Build, release, run** and **VI Processes** (Vercel builds and runs stateless functions; state lives in the browser), **VII Port binding** (`next dev`/`next start`). Not applicable: **VIII Concurrency** (scaling is handled by Vercel) and **XII Admin processes** (no database or one-off tasks) | More configuration to know about (but optional); logs include the request URL, so the variable must not contain credentials; the timeout value is a guess |
+| 22 | Twelve-Factor App improvements where they apply | The app is small, so only the factors that fix a real gap were applied. **III Config:** the posts API URL moved from a constant to the server-only variable `POSTS_API_URL` (with JSONPlaceholder as default, so the app still runs with no setup), documented in a committed `.env.example` while real `.env` files stay ignored. **IV Backing services:** the external API is now an attached resource that can be swapped (e.g. a mock) by changing that variable, without code changes. **IX Disposability:** an 8 s `AbortSignal.timeout` on the upstream call, answered with `504`: the upstream normally answers in well under a second, so failing fast lets the client's retries start sooner, and 8 s is still longer than the 3 s slow notice. **X Dev/prod parity:** `engines.node` is `22.x`, so local and Vercel use the same Node major. **XI Logs:** upstream failures are written with `console.error` to stdout/stderr (URL plus status or failure type) and the platform collects them. Already met: **I Codebase** (one repo, many deploys), **II Dependencies** (`package.json` + lockfile), **V Build, release, run** and **VI Processes** (Vercel builds and runs stateless functions; state lives in the browser), **VII Port binding** (`next dev`/`next start`). Not applicable: **VIII Concurrency** (scaling is handled by Vercel) and **XII Admin processes** (no database or one-off tasks) | More configuration to know about (but optional); logs include the request URL, so the variable must not contain credentials; the timeout value is a guess |
 | 23 | Unit tests with Vitest for the logic that has no UI | Tests cover what can break silently and is cheap to test in Node: `parseUserId` (13 inputs, including `03`, spaces and `1e2`), `isClientError` and `fetcher` (with `vi.spyOn(globalThis, "fetch")`), and the API route called with a real `NextRequest` and a mocked `fetch` (status codes 200/400/502/504, the URL it calls, `POSTS_API_URL` via `vi.stubEnv`, the `console.error` logs). Only Vitest was added: no React Testing Library, jsdom or coverage tools, so the components and the page (SWR states, debounce, slow notice, accessibility) stay covered by the manual and Playwright checks. Vitest 5 needs `@types/node` 22+, so it was bumped from the template's `^20`; this also matches `engines.node` 22.x. The config is `vitest.config.mts` (not `.ts`) because `package.json` has no `"type": "module"` and Vite warned about ESM syntax in a CommonJS file. Tests live next to the code (`*.test.ts`). There is no CI yet, so the tests run locally | UI regressions are not caught automatically; a GitHub Actions workflow would be needed to run the tests on every pull request |
 | 24 | CDN cache for successful API responses, never for errors | The own API layer (decision 1) adds an extra hop: every request ran a serverless function that called JSONPlaceholder. With `Cache-Control: public, s-maxage=300, stale-while-revalidate=86400` on 200 responses, Vercel's CDN answers repeated requests for the same URL from the edge, which is faster for users on slow connections and avoids most calls to the function and to JSONPlaceholder. `s-maxage` instead of `max-age` so only the CDN caches: the browser keeps no HTTP copy, and SWR stays in charge of the client cache and can always refetch (e.g. on reconnect). 5 minutes is safe because the data does not change; `stale-while-revalidate` lets the CDN answer instantly with the old copy while it refreshes. Errors (400, 502, 504) send `no-store`, so a short upstream outage is never cached and served to everyone. Covered by tests for every response type | Users may see data up to a few minutes old (up to a day if the CDN is serving a stale copy while it refreshes); harmless here because the posts do not change, but it would matter for data that does |
 
@@ -319,13 +360,15 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 2. **Error + retry:** right-click the `posts` request → **Block request URL**, reload. The error box appears and retries show up in the list. Unblock it (Network request blocking panel) and the posts load on the next retry, or with "Try again".
 3. **Slow connection (step 5):** add a custom throttling profile with **4000 ms latency** (the **Slow 3G** preset may stay under the 3 s threshold).
 
+The full manual test plan, with the results on production, is in [docs/manual-tests.md](docs/manual-tests.md).
+
 ---
 
 ## Workflow conventions
 
 - One branch per step (`feat/...`, `docs/...`, `fix/...`), merged into `main` through a pull request.
 - Every push to `main` deploys to production on Vercel; every pull request gets a preview URL.
-- Commit messages use prefixes: `feat:`, `fix:`, `docs:`, `chore:`.
+- Commit messages use prefixes: `feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`.
 - Keep it simple: no features beyond the challenge (no auth, no database). Avoid over-engineering.
 - Decisions go to `assumptions.md` (for evaluators) and to the decision log above (with reasoning and trade-offs).
 
@@ -351,7 +394,8 @@ Connection checks in Chrome DevTools (F12 → **Network** tab):
 | 2026-12-21 | - | Twelve-Factor: `POSTS_API_URL` server-only variable with `.env.example`, 8 s upstream timeout returning 504, `console.error` logs for upstream failures, `engines.node` 22.x. Tested with an unreachable URL (502), an upstream answering 500 (502) and one that never answers (504 after 8 s) | PR #13 |
 | 2026-12-21 | - | Tests: Vitest with 36 unit tests for `parseUserId`, `isClientError`/`fetcher` and the `/api/posts` route (mocked `fetch`); `npm test` script; `@types/node` bumped to 22. Fixes found by the tests: invalid JSON from upstream and a non-array JSON body now return 502 "Failed to fetch posts from the external service" and are logged as such (before: "network error" / passed on with 200) | PR #14 |
 | 2026-12-21 | - | CDN cache: 200 responses from `/api/posts` send `Cache-Control: public, s-maxage=300, stale-while-revalidate=86400`; every error sends `no-store`; 9 new tests (45 in total) | PR #15 |
-| 2026-12-21 | - | Clean-code pass (no behavior change): unused Geist Mono font, `--font-mono` token, template images in `public/` and template comment in `next.config.ts` removed; SWR retry values as named constants; `posts` → `visiblePosts` and `LoadError`'s `isClientError` prop → `isRejected`; shared `SEARCH_INPUT_ID`; `PostCard` and `PostCardSkeleton` moved to `components/posts/`; SWR error typed as `Error` instead of an `unknown` cast (also in `ResultsPanel`); `ParsedUserId` no longer exported; help and error ids derived from `SEARCH_INPUT_ID`; default `favicon.ico` replaced by `app/icon.svg` (navy serif "P" on sky); `.env*` comment in `.gitignore` rewritten. Same HTML in 11 states (Playwright) | - |
+| 2026-12-21 | - | Clean-code pass (no behavior change): unused Geist Mono font, `--font-mono` token, template images in `public/` and template comment in `next.config.ts` removed; SWR retry values as named constants; `posts` → `visiblePosts` and `LoadError`'s `isClientError` prop → `isRejected`; shared `SEARCH_INPUT_ID`; `PostCard` and `PostCardSkeleton` moved to `components/posts/`; SWR error typed as `Error` instead of an `unknown` cast (also in `ResultsPanel`); `ParsedUserId` no longer exported; help and error ids derived from `SEARCH_INPUT_ID`; default `favicon.ico` replaced by `app/icon.svg` (navy serif "P" on sky); `.env*` comment in `.gitignore` rewritten. Same HTML in 11 states (Playwright) | PR #16 |
+| 2026-12-22 | - | Documentation pass: `assumptions.md` shortened, 8 s timeout rationale corrected (also in the `route.ts` comment), "Trade-offs and next steps" in `README.md`, three Mermaid diagrams (architecture, client search flow, API flow), `docs/manual-tests.md` template, numbers and links checked across the docs | - |
 
 ---
 
@@ -372,10 +416,11 @@ Paste this block at the start of a prompt about this project:
 
 > Project: Next.js 16 (App Router) + React 19 + TypeScript + Tailwind 4 + SWR 2.5, deployed on Vercel. Technical challenge for an entry-level role.
 > Goal: list posts from JSONPlaceholder (`/posts`, 100 posts, userId 1–10) and filter them by `userId`; target users have bad or unstable connections.
-> Architecture: browser page `app/posts/page.tsx` (client component that composes `components/posts/SearchPanel` and `ResultsPanel`; data logic in `hooks/usePosts.ts`, fetcher in `lib/fetcher.ts`, shared `userId` rule in `lib/userId.ts`; SWR with `revalidateOnReconnect`, `shouldRetryOnError`, `errorRetryCount: 5`, `errorRetryInterval: 3000`, `keepPreviousData`, and a custom `onErrorRetry` that skips 4xx and otherwise calls SWR's default) → own Route Handler `app/api/posts/route.ts` (validates `userId`: empty = all posts, invalid = 400, upstream failure = 502) → JSONPlaceholder. Search: `userId` input debounced 500 ms with `hooks/useDebounce.ts`, validated in the client (invalid = `null` SWR key, no request), SWR key `/api/posts` or `/api/posts?userId=N`; the fetcher throws a `FetchError` with the HTTP status. Slow connection: `loadingTimeout: 3000` + `onLoadingSlow` store the slow request's key; `onSuccess`/`onError` clear it; the amber notice shows only when that key equals the current key and there is no error. Shared type in `types/post.ts`; presentational `components/posts/PostCard.tsx`.
+> Architecture: browser page `app/posts/page.tsx` (client component that composes `components/posts/SearchPanel` and `ResultsPanel`; data logic in `hooks/usePosts.ts`, fetcher in `lib/fetcher.ts`, shared `userId` rule in `lib/userId.ts`; SWR with `revalidateOnReconnect`, `shouldRetryOnError`, `errorRetryCount: 5`, `errorRetryInterval: 3000`, `keepPreviousData`, and a custom `onErrorRetry` that skips 4xx and otherwise calls SWR's default) → Vercel CDN (caches 200 responses: `s-maxage=300, stale-while-revalidate=86400`; errors send `no-store`) → own Route Handler `app/api/posts/route.ts` (validates `userId` with `parseUserId`: empty = all posts, invalid = 400; upstream URL from the server-only `POSTS_API_URL`, defaulting to JSONPlaceholder; 8 s `AbortSignal.timeout` = 504; upstream HTTP error, invalid JSON, non-array body or network error = 502; upstream failures logged with `console.error` and the `[api/posts]` prefix) → JSONPlaceholder. Search: `userId` input debounced 500 ms with `hooks/useDebounce.ts`, validated in the client (invalid = `null` SWR key, no request), SWR key `/api/posts` or `/api/posts?userId=N`; the fetcher throws a `FetchError` with the HTTP status. Slow connection: `loadingTimeout: 3000` + `onLoadingSlow` store the slow request's key; `onSuccess`/`onError` clear it; the amber notice shows only when that key equals the current key and there is no error. Shared type in `types/post.ts`; presentational `components/posts/PostCard.tsx`.
 > Constraints: keep it simple, no over-engineering, no extra features; code and comments in English; Cache Components disabled; one branch + pull request per step.
 > UI: Tailwind 4 color tokens in `app/globals.css` (`navy` text, `teal` accent and only on white as text, `sky` decorative only, `beige` background, white surfaces; amber/red for status), all text WCAG AA, Geist font for the body and Newsreader (`font-display`) for the title only, light theme only; `components/posts/PostCardSkeleton.tsx` for the first load; `components/BackToTop.tsx`; subtle motion only behind `motion-safe` (hover lift, press, 200 ms fade-in replayed per search via `key={shownKey}`).
-> Current status: all 5 steps done; `assumptions.md` and `README.md` written; UI polished. No pending work.
+> Tests: 45 Vitest unit tests (`npm test`, Node environment, `vitest.config.mts`) for `lib/userId.ts`, `lib/fetcher.ts` and the route with a mocked `fetch`; no UI tests and no CI. Manual test plan in `docs/manual-tests.md`. Node 22.x (`engines`).
+> Current status: all 5 steps done, plus refactor, Twelve-Factor settings, tests, CDN cache, clean-code and documentation passes. Ready for delivery; possible next steps are listed in `README.md` ("Trade-offs and next steps").
 
 ---
 

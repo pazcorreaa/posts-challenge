@@ -6,17 +6,12 @@ A Next.js app that lists posts and filters them by user, built to work well on s
 
 ## Features
 
-- Lists all 100 posts from [JSONPlaceholder](https://jsonplaceholder.typicode.com/posts) as cards.
-- Search by user ID, debounced (500 ms) and validated before any request is sent.
-- Automatic retries with backoff after errors, and an automatic refetch when the connection comes back.
-- No retries for rejected (4xx) requests.
-- Previous results stay visible while a new search loads.
-- A notice when a request takes longer than 3 seconds.
-- Clear loading, empty and error states, with a "Try again" button.
-- Loading skeletons shaped like the post cards, and a mobile-friendly layout (works from 375 px wide, with visible keyboard focus).
-- A calm five-color palette where all text meets WCAG AA contrast (4.5:1).
-- On wide screens the search stays in a sticky sidebar next to the results; on phones and tablets it sits on top.
-- Subtle motion that respects reduced-motion settings: hover and press feedback, a short fade-in for new results, and a "Back to top" button that returns focus to the search.
+- Lists all 100 posts from [JSONPlaceholder](https://jsonplaceholder.typicode.com/posts) as cards, with a search by user ID that is debounced (500 ms) and validated before any request is sent.
+- Built for bad connections: up to 5 automatic retries with backoff (none for rejected 4xx requests), a refetch when the connection comes back, previous results kept on screen while a new search loads, and a notice when a request takes longer than 3 seconds.
+- Clear loading, empty and error states, with card-shaped skeletons and a "Try again" button.
+- Responsive from 375 px wide (a sticky search sidebar on wide screens), visible keyboard focus, and WCAG AA contrast (4.5:1) for all text.
+- Subtle motion that respects reduced-motion settings, and a "Back to top" button that returns focus to the search.
+- An own API layer with an 8 s timeout on the external call, and successful responses cached by Vercel's CDN for 5 minutes.
 
 ## Tech stack
 
@@ -25,6 +20,26 @@ A Next.js app that lists posts and filters them by user, built to work well on s
 - [SWR 2](https://swr.vercel.app) for data fetching, caching and retries
 - [Tailwind CSS 4](https://tailwindcss.com) for styling
 - Deployed on [Vercel](https://vercel.com)
+
+## Architecture
+
+```mermaid
+flowchart TD
+    subgraph B["Browser"]
+        P["/posts page<br/>app/posts/page.tsx"] --> H["usePosts<br/>debounce + validation"]
+        H --> S["SWR<br/>in-memory cache, retries"]
+    end
+    subgraph V["Vercel"]
+        C["CDN<br/>caches 200 responses for 5 min"] --> R["/api/posts Route Handler<br/>validates, calls upstream with an 8 s timeout, logs errors"]
+    end
+    S -->|"GET /api/posts?userId=N"| C
+    R -->|"URL from POSTS_API_URL"| J["JSONPlaceholder"]
+    U["lib/userId.ts<br/>parseUserId"] -.->|shared rule| H
+    U -.->|shared rule| R
+    G["GitHub<br/>main and pull requests"] -.->|deploys| V
+```
+
+The client search flow and the API flow are drawn step by step in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md#architecture).
 
 ## Run locally
 
@@ -50,7 +65,7 @@ npx tsc --noEmit
 npm test
 ```
 
-Runs the [Vitest](https://vitest.dev) unit tests once: the user ID validation, the fetcher, and the `/api/posts` route with a mocked `fetch` (no real network). The UI is not covered by automated tests (see [assumptions.md](assumptions.md#tests)). Tests run locally with `npm test`; there is no CI workflow.
+Runs the 45 [Vitest](https://vitest.dev) unit tests once: the user ID validation, the fetcher, and the `/api/posts` route with a mocked `fetch` (no real network). The UI is not covered by automated tests; it is checked by hand following [docs/manual-tests.md](docs/manual-tests.md). Tests run locally with `npm test`; there is no CI workflow.
 
 ## Configuration
 
@@ -91,8 +106,9 @@ lib/
   fetcher.ts           # fetcher and FetchError for SWR
   userId.ts            # user ID validation shared by the page and the API
 types/post.ts          # Post type shared by the API and the UI
+docs/manual-tests.md   # manual test plan and results
 .env.example           # documents the POSTS_API_URL environment variable
-vitest.config.mts      # test config (only the "@/" alias)
+vitest.config.mts      # test config ("@/" alias and Node environment)
 *.test.ts              # unit tests next to the code they test
 ```
 
@@ -104,10 +120,23 @@ Open Chrome DevTools (F12) and go to the **Network** tab:
 - **Offline:** with posts loaded, select **Offline**. Searches already made still show; a new search shows an error and keeps retrying. Switch back to **No throttling** and the posts load on their own.
 - **Server errors:** right-click the `posts` request and choose **Block request URL**, then reload. The error box appears and SWR retries in the background. Unblock it in the **Network request blocking** panel and the posts load on the next retry, or with "Try again".
 
+The complete list of manual checks is in [docs/manual-tests.md](docs/manual-tests.md).
+
+## Trade-offs and next steps
+
+- **Own API layer.** The challenge does not require it: calling JSONPlaceholder directly from the browser would also have been valid, and simpler. I chose it to keep validation and error handling in one place, and reduced its extra network hop with the CDN cache.
+- **With more time, or for a real client:**
+  - UI tests and a CI workflow that runs lint, type check and tests on every pull request.
+  - An installable, offline-first app (PWA), so posts stay available after a reload without connection.
+  - The search in the URL (`?userId=3`), so a search can be shared or bookmarked.
+  - Author names from JSONPlaceholder's `/users` endpoint.
+  - Measuring real users to tune the 3 s slow notice and the 8 s timeout.
+
 ## Documentation
 
 - [assumptions.md](assumptions.md): assumptions and decisions, for evaluators.
 - [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md): full development log with architecture, code walkthrough, decision log and history.
+- [docs/manual-tests.md](docs/manual-tests.md): manual test plan and results on the production deployment.
 
 ## Use of AI
 
