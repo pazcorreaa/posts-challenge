@@ -31,7 +31,7 @@ Manual checks of the production deployment, covering what the automated tests do
 | 9 | Reconnect | ✅ |  |
 | 10 | Slow connection notice | ✅ | [10](screenshots/10-slow-notice.png) |
 | 11 | API error and retries | ✅ |  |
-| 12 | CDN cache | ✅ | [12](screenshots/12-cdn-headers.png) |
+| 12 | CDN cache | ✅ | [12](screenshots/12-cdn-headers.png), [12 MISS](screenshots/12-cdn-miss.png) |
 | 13 | Mobile | ✅ | [13](screenshots/13-mobile.png) |
 | 14 | Keyboard | ✅ |  |
 
